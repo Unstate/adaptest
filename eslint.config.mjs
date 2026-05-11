@@ -1,4 +1,4 @@
-﻿import { FlatCompat } from "@eslint/eslintrc";
+import { FlatCompat } from "@eslint/eslintrc";
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -7,7 +7,7 @@ const compat = new FlatCompat({ baseDirectory: __dirname });
 
 const config = [
   ...compat.extends("next/core-web-vitals"),
-  { ignores: [".next/**", "node_modules/**"] }
+  { ignores: [".next/**", ".next-dev/**", "node_modules/**"] },
 ];
 
 export default config;

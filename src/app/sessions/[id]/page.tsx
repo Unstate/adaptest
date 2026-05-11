@@ -1,3 +1,115 @@
-﻿export const dynamic = 'force-dynamic';
-import { AppShell } from "@/components/layout/app-shell"; import { prisma } from "@/lib/db"; import Link from "next/link";
-export default async function Page({params}:{params:Promise<{id:string}>}){ const {id}=await params; const s=await prisma.testSession.findUniqueOrThrow({where:{id},include:{candidate:true,vacancy:{include:{company:true}},test:true,answers:{include:{question:{include:{topic:true}}}},topicResults:{include:{topic:true}},result:true,suspiciousEvents:true}}); return <AppShell><div className="space-y-4"><h1 className="text-2xl font-semibold">Сессия {s.candidate.fullName}</h1><div className="card p-4 text-sm"><p>Статус: {s.status}</p><p>Ссылка: <Link className="text-blue-700" href={`/take/${s.token}`}>/take/{s.token}</Link></p><p>Компания: {s.vacancy.company.name}; вакансия: {s.vacancy.title}; тест: {s.test.title}</p><div className="mt-3 flex gap-2"><a className="btn" href={`/api/reports/session/${s.id}/pdf`}>PDF</a><a className="btn secondary" href={`/api/reports/session/${s.id}/xlsx`}>XLSX</a><a className="btn secondary" href={`/api/reports/session/${s.id}/csv`}>CSV</a></div></div>{s.result&&<div className="card p-4"><h2 className="font-semibold">Результат</h2><p>{s.result.totalPercent}% · {s.result.calculatedLevel}</p><p>{s.result.recommendation}</p></div>}<div className="grid gap-4 lg:grid-cols-2"><section className="card p-4"><h2 className="font-semibold">История адаптивности</h2>{s.answers.map(a=><p className="border-b py-2 text-sm" key={a.id}>{a.question.topic.title}: сложность {a.question.difficulty}, {a.isCorrect?'верно':'неверно'}, {a.score}/{a.maxScore}, {a.timeSpentSec}s</p>)}{s.topicResults.map(r=><p className="text-sm" key={r.id}>Mastery {r.topic.title}: {r.masteryScore.toFixed(2)} · {r.percent}%</p>)}</section><section className="card p-4"><h2 className="font-semibold">Подозрительная активность</h2>{s.suspiciousEvents.map(e=><p className="border-b py-2 text-sm" key={e.id}>{e.createdAt.toLocaleString('ru-RU')} · {e.type}</p>)}</section></div></div></AppShell> }
+export const dynamic = "force-dynamic";
+
+import Link from "next/link";
+import { AppShell } from "@/components/layout/app-shell";
+import { prisma } from "@/lib/db";
+import { labelValue, suspiciousEventLabel } from "@/lib/labels";
+
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const session = await prisma.testSession.findUniqueOrThrow({
+    where: { id },
+    include: {
+      candidate: true,
+      vacancy: { include: { company: true } },
+      test: true,
+      answers: { include: { question: { include: { topic: true } } } },
+      topicResults: { include: { topic: true } },
+      result: true,
+      suspiciousEvents: true,
+    },
+  });
+
+  return (
+    <AppShell>
+      <div className="space-y-4">
+        <h1 className="text-2xl font-semibold">
+          Тестовая сессия: {session.candidate.fullName}
+        </h1>
+        <div className="card space-y-2 p-4 text-sm">
+          <p>Статус: {labelValue(session.status)}</p>
+          <p>
+            Одноразовая ссылка:{" "}
+            <Link
+              className="text-blue-700 hover:text-blue-900"
+              href={`/take/${session.token}`}
+            >
+              /take/{session.token}
+            </Link>
+          </p>
+          <p>Компания: {session.vacancy.company.name}</p>
+          <p>Вакансия: {session.vacancy.title}</p>
+          <p>Тест: {session.test.title}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a className="btn" href={`/api/reports/session/${session.id}/pdf`}>
+              Скачать PDF
+            </a>
+            <a
+              className="btn secondary"
+              href={`/api/reports/session/${session.id}/xlsx`}
+            >
+              Скачать XLSX
+            </a>
+            <a
+              className="btn secondary"
+              href={`/api/reports/session/${session.id}/csv`}
+            >
+              Скачать CSV
+            </a>
+          </div>
+        </div>
+
+        {session.result && (
+          <div className="card space-y-2 p-4">
+            <h2 className="font-semibold">Итоговый результат</h2>
+            <p>
+              {session.result.totalPercent}% · {session.result.calculatedLevel}
+            </p>
+            <p>{session.result.recommendation}</p>
+          </div>
+        )}
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="card p-4">
+            <h2 className="font-semibold">История адаптивного выбора</h2>
+            {session.answers.map((answer) => (
+              <p className="border-b py-2 text-sm" key={answer.id}>
+                {answer.question.topic.title}: сложность{" "}
+                {answer.question.difficulty},{" "}
+                {answer.isCorrect ? "верно" : "неверно"}, {answer.score}/
+                {answer.maxScore}, {answer.timeSpentSec} сек.
+              </p>
+            ))}
+            <div className="mt-3 space-y-1">
+              {session.topicResults.map((result) => (
+                <p className="text-sm" key={result.id}>
+                  Освоение темы «{result.topic.title}»:{" "}
+                  {result.masteryScore.toFixed(2)} · {result.percent}%
+                </p>
+              ))}
+            </div>
+          </section>
+
+          <section className="card p-4">
+            <h2 className="font-semibold">Подозрительная активность</h2>
+            {session.suspiciousEvents.map((event) => (
+              <p className="border-b py-2 text-sm" key={event.id}>
+                {event.createdAt.toLocaleString("ru-RU")} ·{" "}
+                {suspiciousEventLabel[event.type] ?? event.type}
+              </p>
+            ))}
+            {!session.suspiciousEvents.length && (
+              <p className="py-2 text-sm text-slate-500">
+                Событий не зафиксировано
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
+    </AppShell>
+  );
+}

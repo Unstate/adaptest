@@ -1,14 +1,17 @@
-﻿# АдапТест
+# АдапТест
 
 Система адаптивного тестирования технических навыков кандидатов для отдела ресурсного обеспечения ООО «СВКэтс».
 
 ## Стек
+
 Next.js App Router, TypeScript, Tailwind CSS, Prisma ORM, PostgreSQL, bcrypt, JWT cookie, PDFKit, ExcelJS, PapaParse/XLSX.
 
 ## Требования
+
 Node.js 20+, Docker, npm.
 
 ## Запуск
+
 ```bash
 cp .env.example .env
 docker compose up -d
@@ -17,10 +20,13 @@ npx prisma migrate dev
 npx prisma db seed
 npm run dev
 ```
+
 Адрес: http://localhost:3000
 
 ## Учетные записи
+
 Все пароли: `password123`.
+
 - admin@adaptest.local
 - superuser@adaptest.local
 - head@adaptest.local
@@ -30,6 +36,7 @@ npm run dev
 - expert@adaptest.local
 
 ## Основной сценарий
+
 1. Войдите как `manager@adaptest.local`.
 2. Откройте «Кандидаты», создайте или выберите кандидата.
 3. Откройте «Сессии», создайте тестовую сессию по ID кандидата, вакансии и теста.
@@ -40,10 +47,12 @@ npm run dev
 8. Откройте «Журнал» и проверьте audit-события.
 
 ## Проверки
+
 ```bash
 npm run lint
 npm run typecheck
 ```
 
 ## LLM-документация
+
 Файлы для дальнейшей работы находятся в `/docs`.

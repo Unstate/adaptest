@@ -1,14 +1,187 @@
-﻿import PDFDocument from "pdfkit";
+import fs from "fs";
+import path from "path";
+import PDFDocument from "pdfkit";
 import { prisma } from "./db";
-export async function buildSessionPdf(sessionId:string){
-  const session = await prisma.testSession.findUniqueOrThrow({where:{id:sessionId}, include:{candidate:true, vacancy:{include:{company:true}}, test:true, result:true, suspiciousEvents:true, answers:{include:{question:{include:{topic:true, options:true}}}}, topicResults:{include:{topic:true}}}});
-  const chunks: Buffer[] = []; const doc = new PDFDocument({margin:40, size:"A4"}); doc.on("data", c=>chunks.push(Buffer.from(c)));
-  const done = new Promise<Buffer>(resolve=>doc.on("end",()=>resolve(Buffer.concat(chunks))));
-  doc.fontSize(16).text("Individual technical assessment report", {align:"center"}); doc.moveDown();
-  doc.fontSize(10).text(`Generated: ${new Date().toLocaleString("ru-RU")}`); doc.text(`Candidate: ${session.candidate.fullName} (${session.candidate.email})`); doc.text(`Company: ${session.vacancy.company.name}`); doc.text(`Vacancy: ${session.vacancy.title}`); doc.text(`Test: ${session.test.title}`); doc.text(`Started: ${session.startedAt?.toLocaleString("ru-RU") || "-"}`); doc.text(`Completed: ${session.completedAt?.toLocaleString("ru-RU") || "-"}`); doc.moveDown();
-  if(session.result){ doc.fontSize(12).text(`Total: ${session.result.totalPercent}% | Level: ${session.result.calculatedLevel}`); doc.text(`Recommendation: ${session.result.recommendation}`); doc.text(`Strengths: ${(session.result.strengths as string[]).join(", ") || "-"}`); doc.text(`Weaknesses: ${(session.result.weaknesses as string[]).join(", ") || "-"}`); }
-  doc.moveDown().fontSize(12).text("Topic results"); session.topicResults.forEach(r=>doc.fontSize(10).text(`${r.topic.title}: ${r.percent}% (${r.score}/${r.maxScore}), mastery ${r.masteryScore.toFixed(2)}`));
-  doc.moveDown().fontSize(12).text(`Suspicious events: ${session.suspiciousEvents.length}`); session.suspiciousEvents.forEach(e=>doc.fontSize(9).text(`${e.createdAt.toLocaleString("ru-RU")} ${e.type} ${JSON.stringify(e.metadata || {})}`));
-  doc.addPage().fontSize(12).text("Questions and answers"); session.answers.forEach((a,i)=>{ doc.moveDown(0.5).fontSize(9).text(`${i+1}. [${a.question.topic.title}] difficulty ${a.question.difficulty}: ${a.question.text}`); doc.text(`Answer: ${a.answerText || JSON.stringify(a.selectedOptionIds)}`); doc.text(`Correct: ${a.isCorrect ? "yes" : "no"}; score ${a.score}/${a.maxScore}; time ${a.timeSpentSec}s`); });
-  doc.end(); return done;
+import { suspiciousEventLabel } from "./labels";
+
+function registerReadableFont(doc: PDFKit.PDFDocument) {
+  const candidates = [
+    "C:/Windows/Fonts/arial.ttf",
+    "C:/Windows/Fonts/calibri.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  ];
+  const fontPath = candidates.find((candidate) => fs.existsSync(candidate));
+  if (fontPath) {
+    doc.registerFont("regular", fontPath);
+    doc.font("regular");
+  }
+}
+
+function section(doc: PDFKit.PDFDocument, title: string) {
+  doc.moveDown(0.8).fontSize(13).fillColor("#0f172a").text(title).moveDown(0.3);
+  doc
+    .moveTo(doc.x, doc.y)
+    .lineTo(555, doc.y)
+    .strokeColor("#cbd5e1")
+    .stroke()
+    .moveDown(0.5);
+  doc.fillColor("#0f172a");
+}
+
+function row(
+  doc: PDFKit.PDFDocument,
+  label: string,
+  value: string | number | null | undefined,
+) {
+  doc
+    .fontSize(10)
+    .fillColor("#475569")
+    .text(`${label}: `, { continued: true })
+    .fillColor("#0f172a")
+    .text(String(value ?? "-"));
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+export async function buildSessionPdf(sessionId: string) {
+  const session = await prisma.testSession.findUniqueOrThrow({
+    where: { id: sessionId },
+    include: {
+      candidate: true,
+      vacancy: { include: { company: true } },
+      test: true,
+      result: true,
+      suspiciousEvents: true,
+      answers: {
+        include: { question: { include: { topic: true, options: true } } },
+      },
+      topicResults: { include: { topic: true } },
+    },
+  });
+
+  const chunks: Buffer[] = [];
+  const doc = new PDFDocument({ margin: 40, size: "A4", bufferPages: true });
+  registerReadableFont(doc);
+
+  doc.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+  const done = new Promise<Buffer>((resolve) =>
+    doc.on("end", () => resolve(Buffer.concat(chunks))),
+  );
+
+  doc
+    .fontSize(16)
+    .fillColor("#0f172a")
+    .text("Индивидуальный отчет по результатам технического тестирования", {
+      align: "center",
+    });
+  doc
+    .moveDown(0.8)
+    .fontSize(9)
+    .fillColor("#64748b")
+    .text(`Дата формирования: ${new Date().toLocaleString("ru-RU")}`, {
+      align: "right",
+    });
+
+  section(doc, "Кандидат и назначение");
+  row(doc, "ФИО кандидата", session.candidate.fullName);
+  row(doc, "Email", session.candidate.email);
+  row(doc, "Телефон", session.candidate.phone);
+  row(doc, "Компания-заказчик", session.vacancy.company.name);
+  row(doc, "Вакансия", session.vacancy.title);
+  row(doc, "Тест", session.test.title);
+  row(doc, "Дата начала", session.startedAt?.toLocaleString("ru-RU"));
+  row(doc, "Дата завершения", session.completedAt?.toLocaleString("ru-RU"));
+
+  section(doc, "Итоговый результат");
+  if (session.result) {
+    row(doc, "Итоговый процент", `${session.result.totalPercent}%`);
+    row(doc, "Предполагаемый уровень", session.result.calculatedLevel);
+    row(
+      doc,
+      "Сильные стороны",
+      asStringArray(session.result.strengths).join(", ") || "не выявлены",
+    );
+    row(
+      doc,
+      "Слабые стороны",
+      asStringArray(session.result.weaknesses).join(", ") || "не выявлены",
+    );
+    row(doc, "Рекомендация", session.result.recommendation);
+    if (session.result.suspiciousEventsCount > 2) {
+      doc
+        .moveDown(0.4)
+        .fillColor("#b45309")
+        .text("Достоверность результата требует дополнительной проверки.")
+        .fillColor("#0f172a");
+    }
+  } else {
+    doc.fontSize(10).text("Результат еще не рассчитан.");
+  }
+
+  section(doc, "Результаты по техническим темам");
+  session.topicResults.forEach((result) => {
+    row(
+      doc,
+      result.topic.title,
+      `${Math.round(result.percent)}% (${result.score}/${result.maxScore}), mastery ${result.masteryScore.toFixed(2)}`,
+    );
+  });
+
+  section(doc, "Подозрительная активность");
+  row(doc, "Количество событий", session.suspiciousEvents.length);
+  if (!session.suspiciousEvents.length) {
+    doc.fontSize(10).text("События не зафиксированы.");
+  }
+  session.suspiciousEvents.forEach((event, index) => {
+    doc
+      .fontSize(9)
+      .text(
+        `${index + 1}. ${event.createdAt.toLocaleString("ru-RU")} — ${suspiciousEventLabel[event.type] ?? event.type}`,
+      );
+  });
+
+  doc.addPage();
+  section(doc, "Ответы кандидата");
+  session.answers.forEach((answer, index) => {
+    const selectedIds = Array.isArray(answer.selectedOptionIds)
+      ? answer.selectedOptionIds.map(String)
+      : [];
+    const selectedOptions = answer.question.options
+      .filter((option) => selectedIds.includes(option.id))
+      .map((option) => option.text);
+    const candidateAnswer =
+      answer.answerText || selectedOptions.join(", ") || "-";
+
+    doc
+      .fontSize(10)
+      .fillColor("#0f172a")
+      .text(`${index + 1}. ${answer.question.text}`);
+    doc
+      .fontSize(9)
+      .fillColor("#475569")
+      .text(
+        `Тема: ${answer.question.topic.title}; сложность: ${answer.question.difficulty}; время: ${answer.timeSpentSec} сек.`,
+      );
+    doc.fillColor("#0f172a").text(`Ответ кандидата: ${candidateAnswer}`);
+    doc.text(
+      `Правильность: ${answer.isCorrect ? "верно" : "неверно"}; балл: ${answer.score}/${answer.maxScore}`,
+    );
+    doc.moveDown(0.6);
+  });
+
+  const pageCount = doc.bufferedPageRange().count;
+  for (let i = 0; i < pageCount; i += 1) {
+    doc.switchToPage(i);
+    doc
+      .fontSize(8)
+      .fillColor("#94a3b8")
+      .text(`АдапТест · страница ${i + 1} из ${pageCount}`, 40, 810, {
+        align: "center",
+      });
+  }
+
+  doc.end();
+  return done;
 }

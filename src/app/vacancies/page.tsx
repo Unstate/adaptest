@@ -1,1 +1,36 @@
-﻿import { EntityPage } from "@/components/domain/entity-page"; import { AppShell } from "@/components/layout/app-shell"; export default function Page(){return <AppShell><EntityPage title="Вакансии" endpoint="/api/vacancies" columns={["title","specialization","level","status","company.name"]} fields={[{name:"companyId",label:"ID компании"},{name:"title",label:"Название"},{name:"specialization",label:"Специализация"},{name:"level",label:"Уровень",options:["JUNIOR","MIDDLE","SENIOR"]},{name:"status",label:"Статус",options:["OPEN","PAUSED","CLOSED","ARCHIVED"]},{name:"requirements",label:"Требования"}]}/></AppShell>}
+import { EntityPage } from "@/components/domain/entity-page";
+import { AppShell } from "@/components/layout/app-shell";
+
+export default function Page() {
+  return (
+    <AppShell>
+      <EntityPage
+        title="Вакансии"
+        endpoint="/api/vacancies"
+        columns={[
+          { key: "title", label: "Название" },
+          { key: "specialization", label: "Специализация" },
+          { key: "level", label: "Уровень" },
+          { key: "status", label: "Статус" },
+          { key: "company.name", label: "Компания" },
+        ]}
+        fields={[
+          { name: "companyId", label: "ID компании" },
+          { name: "title", label: "Название" },
+          { name: "specialization", label: "Специализация" },
+          {
+            name: "level",
+            label: "Уровень",
+            options: ["JUNIOR", "MIDDLE", "SENIOR"],
+          },
+          {
+            name: "status",
+            label: "Статус",
+            options: ["OPEN", "PAUSED", "CLOSED", "ARCHIVED"],
+          },
+          { name: "requirements", label: "Требования" },
+        ]}
+      />
+    </AppShell>
+  );
+}
