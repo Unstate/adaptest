@@ -55,7 +55,7 @@ export default async function Logs({
           <h1 className="text-2xl font-semibold">Журнал событий</h1>
           <form className="flex gap-2">
             <input
-              className="input w-full md:w-72"
+              className="input w-full md:w-96"
               name="q"
               defaultValue={q}
               placeholder="Поиск по пользователю, кандидату, сущности"
