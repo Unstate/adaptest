@@ -46,23 +46,30 @@ export async function requireUser(allowed?: readonly string[]) {
         metadata: { allowed },
       },
     });
-    throw Object.assign(new Error("Forbidden"), { status: 403 });
+    throw Object.assign(new Error("Недостаточно прав для выполнения действия"), {
+      status: 403,
+    });
   }
   return user;
 }
 export function authError(error: unknown) {
+  console.error(error);
   const status =
     typeof error === "object" && error && "status" in error
       ? Number((error as { status: number }).status)
       : 500;
+  const detail = error instanceof Error ? error.message : undefined;
   return Response.json(
     {
       error:
         status === 401
-          ? "Unauthorized"
+          ? "Требуется вход в систему"
           : status === 403
-            ? "Forbidden"
-            : "Server error",
+            ? "Недостаточно прав для выполнения действия"
+            : status === 400
+              ? "Ошибка запроса"
+              : "Server error",
+      detail: status >= 400 ? detail : undefined,
     },
     { status },
   );

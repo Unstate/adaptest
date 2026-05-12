@@ -7,7 +7,7 @@ const compat = new FlatCompat({ baseDirectory: __dirname });
 
 const config = [
   ...compat.extends("next/core-web-vitals"),
-  { ignores: [".next/**", ".next-dev/**", "node_modules/**"] },
+  { ignores: [".next/**", ".next-dev/**", ".next-build/**", "node_modules/**"] },
 ];
 
 export default config;

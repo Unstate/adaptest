@@ -51,6 +51,12 @@ export const suspiciousEventLabel: Record<string, string> = {
   REUSE_TOKEN_ATTEMPT: "Повторное использование ссылки",
 };
 
+export const questionTypeLabel: Record<string, string> = {
+  SINGLE_CHOICE: "Один вариант",
+  MULTIPLE_CHOICE: "Несколько вариантов",
+  TEXT: "Текстовый ответ",
+};
+
 export const fieldLabel: Record<string, string> = {
   id: "ID",
   fullName: "ФИО",
@@ -83,6 +89,7 @@ export function labelValue(value: unknown): string {
     statusLabel[text] ??
     auditActionLabel[text] ??
     suspiciousEventLabel[text] ??
+    questionTypeLabel[text] ??
     text
   );
 }

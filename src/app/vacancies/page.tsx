@@ -7,6 +7,7 @@ export default function Page() {
       <EntityPage
         title="Вакансии"
         endpoint="/api/vacancies"
+        detailBase="/vacancies"
         columns={[
           { key: "title", label: "Название" },
           { key: "specialization", label: "Специализация" },
@@ -15,7 +16,15 @@ export default function Page() {
           { key: "company.name", label: "Компания" },
         ]}
         fields={[
-          { name: "companyId", label: "ID компании" },
+          {
+            name: "companyId",
+            label: "Компания",
+            relation: {
+              endpoint: "/api/companies",
+              labelPath: "name",
+              placeholder: "Выберите компанию",
+            },
+          },
           { name: "title", label: "Название" },
           { name: "specialization", label: "Специализация" },
           {

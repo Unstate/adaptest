@@ -32,9 +32,13 @@ export async function PATCH(
   try {
     const user = await requireUser(permissions.candidatesWrite);
     const id = await idParam(ctx);
+    const rawData = await req.json();
+    const data = Object.fromEntries(
+      Object.entries(rawData).filter(([, value]) => value !== ""),
+    );
     const item = await prisma.candidate.update({
       where: { id },
-      data: await req.json(),
+      data: data as any,
     });
     await prisma.auditLog.create({
       data: {

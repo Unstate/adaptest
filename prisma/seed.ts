@@ -1,87 +1,128 @@
 import { PrismaClient, QuestionType, VacancyLevel } from "@prisma/client";
 import bcrypt from "bcryptjs";
+
 const prisma = new PrismaClient();
+
 const users = [
   ["Администратор", "admin@adaptest.local", "ADMIN"],
   ["Технический администратор", "superuser@adaptest.local", "SUPERUSER"],
   ["Начальник отдела", "head@adaptest.local", "RESOURCE_HEAD"],
   ["Менеджер ресурсов", "manager@adaptest.local", "RESOURCE_MANAGER"],
   ["Младший менеджер", "junior@adaptest.local", "JUNIOR_MANAGER"],
-  ["Администратор РО", "resource-admin@adaptest.local", "RESOURCE_ADMIN"],
+  [
+    "Администратор ресурсного обеспечения",
+    "resource-admin@adaptest.local",
+    "RESOURCE_ADMIN",
+  ],
   ["Технический эксперт", "expert@adaptest.local", "EXPERT"],
 ] as const;
-async function addQuestion(topicId: string, i: number, type: QuestionType) {
-  const q = await prisma.question.create({
+
+const questionTemplates = [
+  "Какой подход лучше всего подходит для данной задачи?",
+  "Что произойдет при выполнении описанного сценария?",
+  "Какой вариант реализации наиболее устойчив к ошибкам?",
+  "Какой инструмент или механизм следует применить?",
+  "Какой признак указывает на корректную архитектуру решения?",
+  "Что нужно проверить при code review?",
+  "Какой вариант ответа лучше отражает промышленную практику?",
+  "Как правильно обработать ошибочную ситуацию?",
+  "Что важнее всего для производительности в этом случае?",
+  "Какой критерий говорит о готовности решения к эксплуатации?",
+  "Какое ограничение безопасности здесь критично?",
+  "Какой следующий шаг будет технически корректным?",
+];
+
+async function addQuestion(topicId: string, index: number, type: QuestionType) {
+  const difficulty = ((index - 1) % 5) + 1;
+  const question = await prisma.question.create({
     data: {
       topicId,
-      text: `Вопрос ${i}: выберите корректное утверждение по теме`,
+      text: `${questionTemplates[(index - 1) % questionTemplates.length]} Вопрос ${index}.`,
       type,
-      difficulty: ((i - 1) % 5) + 1,
-      weight: 1,
-      timeLimitSec: 45 + i * 3,
-      referenceAnswer: "ключевой ответ",
-      keywords: ["api", "sql", "react"],
+      difficulty,
+      weight: difficulty >= 4 ? 1.5 : 1,
+      timeLimitSec: 45 + difficulty * 15,
+      referenceAnswer:
+        "Ответ должен упоминать проверку требований, обработку ошибок и измеримый результат.",
+      keywords: ["требования", "ошибка", "результат"],
     },
   });
+
   if (type !== "TEXT") {
     await prisma.answerOption.createMany({
       data: [
         {
-          questionId: q.id,
-          text: "Корректный вариант",
+          questionId: question.id,
+          text: "Выбрать решение, соответствующее требованиям и ограничениям",
           isCorrect: true,
           order: 1,
         },
         {
-          questionId: q.id,
-          text: "Неверный вариант",
+          questionId: question.id,
+          text: "Игнорировать ограничения и исправить позже",
           isCorrect: false,
           order: 2,
         },
         {
-          questionId: q.id,
-          text: "Частично неверный вариант",
+          questionId: question.id,
+          text: "Оставить поведение без проверки",
           isCorrect: false,
           order: 3,
+        },
+        {
+          questionId: question.id,
+          text: "Оптимизировать без измерений",
+          isCorrect: type === "MULTIPLE_CHOICE",
+          order: 4,
         },
       ],
     });
   }
-  return q;
+
+  return question;
 }
+
 async function makeTest(
   title: string,
   specialization: string,
   targetLevel: VacancyLevel,
   topics: string[],
+  questionsPerTopic = 5,
 ) {
   const test = await prisma.test.create({
     data: {
       title,
-      description: `Демо-тест ${title}`,
+      description: `Демонстрационный тест: ${title}`,
       specialization,
       targetLevel,
     },
   });
-  for (let t = 0; t < topics.length; t++) {
+
+  for (let topicIndex = 0; topicIndex < topics.length; topicIndex += 1) {
     const topic = await prisma.topic.create({
       data: {
         testId: test.id,
-        title: topics[t],
-        description: `Тема ${topics[t]}`,
-        order: t + 1,
+        title: topics[topicIndex],
+        description: `Проверка навыков по теме «${topics[topicIndex]}»`,
+        order: topicIndex + 1,
         isRequired: true,
       },
     });
-    for (let i = 1; i <= 5; i++)
-      await addQuestion(
-        topic.id,
-        i,
-        i === 5 ? "TEXT" : i === 4 ? "MULTIPLE_CHOICE" : "SINGLE_CHOICE",
-      );
+
+    for (let i = 1; i <= questionsPerTopic; i += 1) {
+      const type =
+        i % 6 === 0
+          ? "TEXT"
+          : i % 4 === 0
+            ? "MULTIPLE_CHOICE"
+            : "SINGLE_CHOICE";
+      await addQuestion(topic.id, i, type);
+    }
   }
+
   return test;
 }
+
 async function main() {
   await prisma.generatedReport.deleteMany();
   await prisma.auditLog.deleteMany();
@@ -98,13 +139,16 @@ async function main() {
   await prisma.vacancy.deleteMany();
   await prisma.company.deleteMany();
   await prisma.user.deleteMany();
+
   const passwordHash = await bcrypt.hash("password123", 10);
-  for (const [fullName, email, role] of users)
+  for (const [fullName, email, role] of users) {
     await prisma.user.create({ data: { fullName, email, role, passwordHash } });
+  }
   const manager = await prisma.user.findUniqueOrThrow({
     where: { email: "manager@adaptest.local" },
   });
-  const c1 = await prisma.company.create({
+
+  const companyA = await prisma.company.create({
     data: {
       name: "ООО «СВКэтс»",
       inn: "7700000001",
@@ -114,7 +158,7 @@ async function main() {
       comment: "Внутренний заказчик",
     },
   });
-  const c2 = await prisma.company.create({
+  const companyB = await prisma.company.create({
     data: {
       name: "ООО «ТехноЗаказчик»",
       inn: "7700000002",
@@ -123,33 +167,37 @@ async function main() {
       phone: "+7 495 100-00-02",
     },
   });
-  const v1 = await prisma.vacancy.create({
+
+  const frontendVacancy = await prisma.vacancy.create({
     data: {
-      companyId: c1.id,
+      companyId: companyA.id,
       title: "Frontend-разработчик Junior",
       specialization: "Frontend",
       level: "JUNIOR",
-      requirements: "JavaScript, React, HTML/CSS",
+      requirements:
+        "JavaScript, TypeScript, React, HTML/CSS, базовое понимание HTTP.",
     },
   });
-  const v2 = await prisma.vacancy.create({
+  const backendVacancy = await prisma.vacancy.create({
     data: {
-      companyId: c2.id,
+      companyId: companyB.id,
       title: "Backend-разработчик Middle",
       specialization: "Backend",
       level: "MIDDLE",
-      requirements: "Node.js, SQL, API",
+      requirements:
+        "Node.js или Rust, SQL, REST API, авторизация, диагностика ошибок.",
     },
   });
-  const v3 = await prisma.vacancy.create({
+  const fullstackVacancy = await prisma.vacancy.create({
     data: {
-      companyId: c1.id,
+      companyId: companyA.id,
       title: "Fullstack-разработчик Middle",
       specialization: "Fullstack",
       level: "MIDDLE",
-      requirements: "React, API, SQL",
+      requirements: "React, API, SQL, Docker, базовый DevOps.",
     },
   });
+
   const candidates = [];
   for (const data of [
     {
@@ -158,7 +206,7 @@ async function main() {
       phone: "+79990000001",
       specialization: "Frontend",
       desiredLevel: "JUNIOR",
-      vacancyId: v1.id,
+      vacancyId: frontendVacancy.id,
     },
     {
       fullName: "Мария Сергеева",
@@ -166,7 +214,7 @@ async function main() {
       phone: "+79990000002",
       specialization: "Backend",
       desiredLevel: "MIDDLE",
-      vacancyId: v2.id,
+      vacancyId: backendVacancy.id,
     },
     {
       fullName: "Дмитрий Орлов",
@@ -174,7 +222,7 @@ async function main() {
       phone: "+79990000003",
       specialization: "Fullstack",
       desiredLevel: "MIDDLE",
-      vacancyId: v3.id,
+      vacancyId: fullstackVacancy.id,
     },
     {
       fullName: "Елена Кузнецова",
@@ -182,7 +230,7 @@ async function main() {
       phone: "+79990000004",
       specialization: "Frontend",
       desiredLevel: "JUNIOR",
-      vacancyId: v1.id,
+      vacancyId: frontendVacancy.id,
     },
     {
       fullName: "Павел Морозов",
@@ -190,44 +238,57 @@ async function main() {
       phone: "+79990000005",
       specialization: "Backend",
       desiredLevel: "MIDDLE",
-      vacancyId: v2.id,
+      vacancyId: backendVacancy.id,
     },
-  ] as any[])
+  ] as const) {
     candidates.push(
       await prisma.candidate.create({
         data: {
           ...data,
           status: "NEW",
-          resumeText: "Демо-резюме",
+          resumeText: "Демо-резюме с опытом коммерческой разработки.",
           comment: "Seed",
         },
       }),
     );
-  const t1 = await makeTest("JavaScript / Frontend", "Frontend", "JUNIOR", [
-    "JavaScript",
-    "React",
-    "HTML/CSS",
-  ]);
-  const t2 = await makeTest("Backend / SQL / API", "Backend", "MIDDLE", [
-    "SQL",
-    "HTTP API",
-    "Node.js",
-  ]);
+  }
+
+  const frontendTest = await makeTest(
+    "JavaScript / Frontend",
+    "Frontend",
+    "JUNIOR",
+    ["JavaScript", "React", "HTML/CSS"],
+  );
+  const backendTest = await makeTest(
+    "Backend / SQL / API",
+    "Backend",
+    "MIDDLE",
+    ["SQL", "HTTP API", "Node.js"],
+  );
+  const adaptiveTest = await makeTest(
+    "Большой адаптивный Fullstack-тест",
+    "Fullstack",
+    "MIDDLE",
+    ["JavaScript", "React", "Backend API", "SQL", "Безопасность"],
+    12,
+  );
+
   await prisma.testSession.create({
     data: {
       candidateId: candidates[0].id,
-      vacancyId: v1.id,
-      testId: t1.id,
+      vacancyId: frontendVacancy.id,
+      testId: adaptiveTest.id,
       token: "demo-open-token",
       expiresAt: new Date(Date.now() + 7 * 86400000),
       createdById: manager.id,
     },
   });
+
   const completed = await prisma.testSession.create({
     data: {
       candidateId: candidates[1].id,
-      vacancyId: v2.id,
-      testId: t2.id,
+      vacancyId: backendVacancy.id,
+      testId: backendTest.id,
       token: "demo-completed-token",
       status: "COMPLETED",
       expiresAt: new Date(Date.now() + 7 * 86400000),
@@ -236,63 +297,63 @@ async function main() {
       createdById: manager.id,
     },
   });
-  const qs = await prisma.question.findMany({
-    where: { topic: { testId: t2.id } },
+
+  const questions = await prisma.question.findMany({
+    where: { topic: { testId: backendTest.id } },
     include: { options: true, topic: true },
-    take: 8,
+    take: 10,
     orderBy: { difficulty: "asc" },
   });
-  for (const q of qs) {
-    const selected = q.options.filter((o) => o.isCorrect).map((o) => o.id);
-    const correct = q.type === "TEXT" ? true : selected.length > 0;
-    const max = q.weight * q.difficulty;
+
+  for (const question of questions) {
+    const selected = question.options
+      .filter((option) => option.isCorrect)
+      .map((option) => option.id);
+    const correct = question.type === "TEXT" ? true : selected.length > 0;
+    const maxScore = question.weight * question.difficulty;
     await prisma.candidateAnswer.create({
       data: {
         sessionId: completed.id,
-        questionId: q.id,
+        questionId: question.id,
         selectedOptionIds: selected,
-        answerText: q.type === "TEXT" ? "api sql react" : "",
+        answerText:
+          question.type === "TEXT" ? "требования ошибка результат" : "",
         isCorrect: correct,
         correctnessCoefficient: correct ? 1 : 0,
-        score: correct ? max : 0,
-        maxScore: max,
-        timeSpentSec: 30 + q.difficulty,
+        score: correct ? maxScore : 0,
+        maxScore,
+        timeSpentSec: 30 + question.difficulty,
       },
     });
   }
+
   for (const topic of await prisma.topic.findMany({
-    where: { testId: t2.id },
+    where: { testId: backendTest.id },
   })) {
     const answers = await prisma.candidateAnswer.findMany({
       where: { sessionId: completed.id, question: { topicId: topic.id } },
     });
-    const score = answers.reduce((a, b) => a + b.score, 0),
-      max = answers.reduce((a, b) => a + b.maxScore, 0);
+    const score = answers.reduce((sum, answer) => sum + answer.score, 0);
+    const maxScore = answers.reduce((sum, answer) => sum + answer.maxScore, 0);
     await prisma.topicResult.create({
       data: {
         sessionId: completed.id,
         topicId: topic.id,
         score,
-        maxScore: max,
-        percent: max ? (score / max) * 100 : 0,
+        maxScore,
+        percent: maxScore ? (score / maxScore) * 100 : 0,
         masteryScore: 0.75,
       },
     });
   }
+
   await prisma.suspiciousEvent.createMany({
     data: [
-      {
-        sessionId: completed.id,
-        type: "BLUR_WINDOW",
-        metadata: { demo: true },
-      },
-      {
-        sessionId: completed.id,
-        type: "COPY_ATTEMPT",
-        metadata: { demo: true },
-      },
+      { sessionId: completed.id, type: "BLUR_WINDOW", metadata: { demo: true } },
+      { sessionId: completed.id, type: "COPY_ATTEMPT", metadata: { demo: true } },
     ],
   });
+
   const total = await prisma.candidateAnswer.aggregate({
     where: { sessionId: completed.id },
     _sum: { score: true, maxScore: true },
@@ -307,17 +368,14 @@ async function main() {
       maxScore: total._sum.maxScore || 0,
       totalPercent,
       calculatedLevel:
-        totalPercent >= 80
-          ? "Senior"
-          : totalPercent >= 60
-            ? "Middle"
-            : "Junior",
+        totalPercent >= 80 ? "Senior" : totalPercent >= 60 ? "Middle" : "Junior",
       strengths: ["SQL", "HTTP API"],
       weaknesses: [],
       recommendation: "Рекомендован к дальнейшему рассмотрению",
       suspiciousEventsCount: 2,
     },
   });
+
   await prisma.auditLog.createMany({
     data: [
       {
@@ -335,4 +393,5 @@ async function main() {
     ],
   });
 }
+
 main().finally(() => prisma.$disconnect());

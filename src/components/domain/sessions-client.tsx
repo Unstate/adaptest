@@ -1,23 +1,58 @@
 "use client";
 
+/* eslint-disable react-hooks/exhaustive-deps */
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Copy, Loader2, Plus } from "lucide-react";
+import { Copy, Loader2, Plus, Search } from "lucide-react";
 import { Toast, type ToastState } from "@/components/ui/toast";
 import { labelValue } from "@/lib/labels";
 
+function datetimeLocalValue(date: Date) {
+  const offsetMs = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+}
+
+function apiErrorMessage(status: number, result: any, fallback: string) {
+  if (status === 403) return "Недостаточно прав для выполнения действия";
+  if (status === 401) return "Сессия истекла. Войдите в систему заново";
+  return result?.detail ?? result?.error ?? fallback;
+}
+
 export default function SessionsClient() {
   const [items, setItems] = useState<any[]>([]);
+  const [candidates, setCandidates] = useState<any[]>([]);
+  const [vacancies, setVacancies] = useState<any[]>([]);
+  const [tests, setTests] = useState<any[]>([]);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
+  const defaultExpiresAt = datetimeLocalValue(
+    new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  );
+  const pageSize = 20;
 
   async function load() {
     setLoading(true);
     try {
-      const response = await fetch("/api/sessions");
+      const params = new URLSearchParams({
+        q,
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      const response = await fetch(`/api/sessions?${params.toString()}`);
       if (!response.ok) throw new Error("Не удалось загрузить тестовые сессии");
-      setItems(await response.json());
+      const result = await response.json();
+      if (Array.isArray(result)) {
+        setItems(result);
+        setTotal(result.length);
+      } else {
+        setItems(result.items);
+        setTotal(result.total);
+      }
     } catch (error) {
       setToast({
         type: "error",
@@ -30,8 +65,26 @@ export default function SessionsClient() {
   }
 
   useEffect(() => {
-    load();
+    Promise.all([
+      fetch("/api/candidates").then((response) => response.json()),
+      fetch("/api/vacancies").then((response) => response.json()),
+      fetch("/api/tests").then((response) => response.json()),
+    ])
+      .then(([candidatesData, vacanciesData, testsData]) => {
+        setCandidates(candidatesData);
+        setVacancies(vacanciesData);
+        setTests(testsData);
+      })
+      .catch(() => {
+        setCandidates([]);
+        setVacancies([]);
+        setTests([]);
+      });
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [page]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,9 +98,12 @@ export default function SessionsClient() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(data),
       });
-      const result = await response.json();
-      if (!response.ok)
-        throw new Error(result.error ?? "Не удалось создать сессию");
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(
+          apiErrorMessage(response.status, result, "Не удалось создать сессию"),
+        );
+      }
       const url = `${location.origin}${result.takeUrl}`;
       await navigator.clipboard?.writeText(url).catch(() => undefined);
       setToast({
@@ -67,43 +123,121 @@ export default function SessionsClient() {
     }
   }
 
-  async function copyLink(token: string) {
-    const url = `${location.origin}/take/${token}`;
-    await navigator.clipboard?.writeText(url).catch(() => undefined);
-    setToast({ type: "success", message: "Ссылка скопирована" });
+  async function copyText(value: string, message: string) {
+    await navigator.clipboard?.writeText(value).catch(() => undefined);
+    setToast({ type: "success", message });
   }
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="space-y-4">
       <Toast toast={toast} onClose={() => setToast(null)} />
-      <h1 className="text-2xl font-semibold">Тестовые сессии</h1>
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <h1 className="text-2xl font-semibold">Тестовые сессии</h1>
+        <div className="flex gap-2">
+          <input
+            className="input w-full md:w-72"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Поиск по кандидату"
+          />
+          <button
+            className="btn secondary"
+            disabled={loading}
+            onClick={() => {
+              setPage(1);
+              if (page === 1) load();
+            }}
+            type="button"
+          >
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Search className="h-4 w-4" />
+            )}
+            Найти
+          </button>
+        </div>
+      </div>
 
-      <form onSubmit={submit} className="card grid gap-3 p-4 md:grid-cols-4">
-        <input
-          className="input"
-          name="candidateId"
-          placeholder="ID кандидата"
+      <form
+        onSubmit={submit}
+        className="card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1fr)_auto]"
+      >
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Кандидат</span>
+          <select
+            className="input"
+            name="candidateId"
+            defaultValue=""
+            disabled={creating}
+            required
+          >
+            <option value="" disabled>
+              Выберите кандидата
+            </option>
+            {candidates.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>
+                {candidate.fullName} · {candidate.email}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Вакансия</span>
+          <select
+            className="input"
+            name="vacancyId"
+            defaultValue=""
+            disabled={creating}
+            required
+          >
+            <option value="" disabled>
+              Выберите вакансию
+            </option>
+            {vacancies.map((vacancy) => (
+              <option key={vacancy.id} value={vacancy.id}>
+                {vacancy.title} · {vacancy.company?.name ?? "без компании"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Тест</span>
+          <select
+            className="input"
+            name="testId"
+            defaultValue=""
+            disabled={creating}
+            required
+          >
+            <option value="" disabled>
+              Выберите тест
+            </option>
+            {tests.map((test) => (
+              <option key={test.id} value={test.id}>
+                {test.title} · {test.specialization}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Срок действия ссылки</span>
+          <input
+            className="input"
+            name="expiresAt"
+            type="datetime-local"
+            step="60"
+            defaultValue={defaultExpiresAt}
+            disabled={creating}
+            required
+          />
+        </label>
+        <button
+          className="btn h-10 whitespace-nowrap"
           disabled={creating}
-        />
-        <input
-          className="input"
-          name="vacancyId"
-          placeholder="ID вакансии"
-          disabled={creating}
-        />
-        <input
-          className="input"
-          name="testId"
-          placeholder="ID теста"
-          disabled={creating}
-        />
-        <input
-          className="input"
-          name="expiresAt"
-          type="datetime-local"
-          disabled={creating}
-        />
-        <button className="btn" disabled={creating} type="submit">
+          type="submit"
+        >
           {creating ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
@@ -117,6 +251,7 @@ export default function SessionsClient() {
         <table className="table">
           <thead>
             <tr>
+              <th>ID</th>
               <th>Кандидат</th>
               <th>Вакансия</th>
               <th>Тест</th>
@@ -128,6 +263,15 @@ export default function SessionsClient() {
           <tbody>
             {items.map((session) => (
               <tr key={session.id}>
+                <td>
+                  <button
+                    className="rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-700 transition hover:bg-blue-100 hover:text-blue-800"
+                    onClick={() => copyText(session.id, "ID сессии скопирован")}
+                    type="button"
+                  >
+                    {session.id.slice(0, 8)}...
+                  </button>
+                </td>
                 <td>{session.candidate.fullName}</td>
                 <td>{session.vacancy.title}</td>
                 <td>{session.test.title}</td>
@@ -136,10 +280,15 @@ export default function SessionsClient() {
                   <code>/take/{session.token}</code>
                 </td>
                 <td>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       className="btn secondary"
-                      onClick={() => copyLink(session.token)}
+                      onClick={() =>
+                        copyText(
+                          `${location.origin}/take/${session.token}`,
+                          "Ссылка скопирована",
+                        )
+                      }
                       type="button"
                     >
                       <Copy className="h-4 w-4" />
@@ -162,6 +311,33 @@ export default function SessionsClient() {
         )}
         {!loading && !items.length && (
           <p className="p-4 text-sm text-slate-500">Сессии не найдены</p>
+        )}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between border-t p-3 text-sm text-slate-600">
+            <span>
+              Страница {page} из {totalPages}. Всего сессий: {total}
+            </span>
+            <div className="flex gap-2">
+              <button
+                className="btn secondary"
+                disabled={loading || page <= 1}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                type="button"
+              >
+                Назад
+              </button>
+              <button
+                className="btn secondary"
+                disabled={loading || page >= totalPages}
+                onClick={() =>
+                  setPage((current) => Math.min(totalPages, current + 1))
+                }
+                type="button"
+              >
+                Вперед
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </div>

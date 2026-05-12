@@ -4,6 +4,7 @@ node_modules/
 # Next.js
 .next/
 .next-dev/
+.next-build/
 out/
 
 # production
@@ -35,3 +36,4 @@ prisma/dev.db-journal
 # generated reports / temp
 reports/
 tmp/
+tsconfig.tsbuildinfo

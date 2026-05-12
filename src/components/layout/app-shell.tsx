@@ -3,6 +3,7 @@ import { LogOut } from "lucide-react";
 import { readUser } from "@/lib/auth";
 import { hasRole, permissions } from "@/lib/rbac";
 import { roleLabel } from "@/lib/labels";
+import { SidebarNav } from "./sidebar-nav";
 
 const baseNav = [
   ["/", "Панель"],
@@ -39,17 +40,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
         >
           АдапТест
         </Link>
-        <nav className="space-y-1">
-          {navItems.map(([href, title]) => (
-            <Link
-              className="block rounded-md px-3 py-2 text-sm text-slate-700 transition hover:bg-blue-50 hover:text-blue-800"
-              key={href}
-              href={href}
-            >
-              {title}
-            </Link>
-          ))}
-        </nav>
+        <SidebarNav items={navItems} />
         <form
           action="/api/auth/logout"
           method="post"

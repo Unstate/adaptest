@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
+import { SessionAutoRefresh } from "@/components/domain/session-auto-refresh";
 import { prisma } from "@/lib/db";
 import { labelValue, suspiciousEventLabel } from "@/lib/labels";
 
@@ -20,7 +21,7 @@ export default async function Page({
       answers: { include: { question: { include: { topic: true } } } },
       topicResults: { include: { topic: true } },
       result: true,
-      suspiciousEvents: true,
+      suspiciousEvents: { orderBy: { createdAt: "desc" } },
     },
   });
 
@@ -30,6 +31,7 @@ export default async function Page({
         <h1 className="text-2xl font-semibold">
           Тестовая сессия: {session.candidate.fullName}
         </h1>
+        <SessionAutoRefresh status={session.status} />
         <div className="card space-y-2 p-4 text-sm">
           <p>Статус: {labelValue(session.status)}</p>
           <p>

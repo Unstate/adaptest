@@ -6,8 +6,13 @@ export async function GET(req: NextRequest) {
   try {
     await requireUser();
     const q = req.nextUrl.searchParams.get("q") || "";
-    const items = await prisma.candidate.findMany({
-      where: {
+    const page = Math.max(1, Number(req.nextUrl.searchParams.get("page") || 1));
+    const pageSize = Math.min(
+      100,
+      Math.max(1, Number(req.nextUrl.searchParams.get("pageSize") || 20)),
+    );
+    const shouldPaginate = req.nextUrl.searchParams.has("page");
+    const where: any = {
         OR: q
           ? [
               { fullName: { contains: q, mode: "insensitive" } },
@@ -20,10 +25,19 @@ export async function GET(req: NextRequest) {
         desiredLevel:
           (req.nextUrl.searchParams.get("level") as never) || undefined,
         status: (req.nextUrl.searchParams.get("status") as never) || undefined,
-      },
-      include: { vacancy: { include: { company: true } }, sessions: true },
-      orderBy: { createdAt: "desc" },
-    });
+      };
+    const [items, total] = await Promise.all([
+      prisma.candidate.findMany({
+        where,
+        include: { vacancy: { include: { company: true } }, sessions: true },
+        orderBy: { createdAt: "desc" },
+        ...(shouldPaginate
+          ? { skip: (page - 1) * pageSize, take: pageSize }
+          : {}),
+      }),
+      shouldPaginate ? prisma.candidate.count({ where }) : Promise.resolve(0),
+    ]);
+    if (shouldPaginate) return Response.json({ items, total, page, pageSize });
     return Response.json(items);
   } catch (e) {
     return authError(e);
@@ -32,8 +46,11 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(permissions.candidatesWrite);
-    const data = await req.json();
-    const item = await prisma.candidate.create({ data });
+    const rawData = await req.json();
+    const data = Object.fromEntries(
+      Object.entries(rawData).filter(([, value]) => value !== ""),
+    );
+    const item = await prisma.candidate.create({ data: data as any });
     await prisma.auditLog.create({
       data: {
         userId: user.id,

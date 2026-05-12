@@ -39,7 +39,15 @@ export default function Page() {
               "HIRED",
             ],
           },
-          { name: "vacancyId", label: "ID вакансии" },
+          {
+            name: "vacancyId",
+            label: "Вакансия",
+            relation: {
+              endpoint: "/api/vacancies",
+              labelPath: "title",
+              placeholder: "Без вакансии",
+            },
+          },
         ]}
       />
     </AppShell>

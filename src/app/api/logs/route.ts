@@ -5,17 +5,44 @@ import { permissions } from "@/lib/rbac";
 export async function GET(req: NextRequest) {
   try {
     await requireUser(permissions.logs);
+    const q = req.nextUrl.searchParams.get("q") || "";
+    const page = Math.max(1, Number(req.nextUrl.searchParams.get("page") || 1));
+    const pageSize = Math.min(
+      100,
+      Math.max(1, Number(req.nextUrl.searchParams.get("pageSize") || 20)),
+    );
+    const shouldPaginate = req.nextUrl.searchParams.has("page");
     const action =
       (req.nextUrl.searchParams.get("action") as never) || undefined;
-    const items = await prisma.auditLog.findMany({
-      where: {
-        action,
-        sessionId: req.nextUrl.searchParams.get("sessionId") || undefined,
-      },
-      include: { user: true, session: { include: { candidate: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 200,
-    });
+    const where: any = {
+      action,
+      sessionId: req.nextUrl.searchParams.get("sessionId") || undefined,
+      OR: q
+        ? [
+            { user: { email: { contains: q, mode: "insensitive" } } },
+            { user: { fullName: { contains: q, mode: "insensitive" } } },
+            {
+              session: {
+                candidate: {
+                  fullName: { contains: q, mode: "insensitive" },
+                },
+              },
+            },
+            { entityType: { contains: q, mode: "insensitive" } },
+          ]
+        : undefined,
+    };
+    const [items, total] = await Promise.all([
+      prisma.auditLog.findMany({
+        where,
+        include: { user: true, session: { include: { candidate: true } } },
+        orderBy: { createdAt: "desc" },
+        skip: shouldPaginate ? (page - 1) * pageSize : 0,
+        take: shouldPaginate ? pageSize : 200,
+      }),
+      shouldPaginate ? prisma.auditLog.count({ where }) : Promise.resolve(0),
+    ]);
+    if (shouldPaginate) return Response.json({ items, total, page, pageSize });
     return Response.json(items);
   } catch (e) {
     return authError(e);

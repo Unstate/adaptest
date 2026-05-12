@@ -3,31 +3,55 @@ import { prisma } from "./db";
 import { authError, requireUser } from "./auth";
 import { idParam } from "./api";
 const db = prisma as any;
+
+function cleanWriteData(data: Record<string, unknown>): Record<string, any> {
+  return Object.fromEntries(
+    Object.entries(data).filter(([, value]) => value !== ""),
+  );
+}
 export function listRoute(
   model: string,
   include?: unknown,
   allowed?: readonly string[],
+  searchFields: string[] = [
+    "name",
+    "title",
+    "fullName",
+    "email",
+    "specialization",
+  ],
 ) {
   return async (req: NextRequest) => {
     try {
       await requireUser(allowed);
       const q = req.nextUrl.searchParams.get("q") || "";
+      const page = Math.max(1, Number(req.nextUrl.searchParams.get("page") || 1));
+      const pageSize = Math.min(
+        100,
+        Math.max(1, Number(req.nextUrl.searchParams.get("pageSize") || 20)),
+      );
+      const shouldPaginate = req.nextUrl.searchParams.has("page");
       const where = q
         ? {
-            OR: [
-              "name",
-              "title",
-              "fullName",
-              "email",
-              "specialization",
-              "role",
-              "action",
-            ].map((f) => ({ [f]: { contains: q, mode: "insensitive" } })),
+            OR: searchFields.map((field) => ({
+              [field]: { contains: q, mode: "insensitive" },
+            })),
           }
         : {};
-      const items = await db[model]
-        .findMany({ where, include, orderBy: { createdAt: "desc" } })
-        .catch(() => db[model].findMany({ include }));
+      const [items, total] = await Promise.all([
+        db[model].findMany({
+          where,
+          include,
+          orderBy: { createdAt: "desc" },
+          ...(shouldPaginate
+            ? { skip: (page - 1) * pageSize, take: pageSize }
+            : {}),
+        }),
+        shouldPaginate ? db[model].count({ where }) : Promise.resolve(0),
+      ]);
+      if (shouldPaginate) {
+        return Response.json({ items, total, page, pageSize });
+      }
       return Response.json(items);
     } catch (e) {
       return authError(e);
@@ -42,10 +66,10 @@ export function createRoute(
   return async (req: NextRequest) => {
     try {
       const user = await requireUser(allowed);
-      const data = await req.json();
+      const data = cleanWriteData(await req.json());
       if (model === "user" && data.password) {
         const { hashPassword } = await import("./auth");
-        data.passwordHash = await hashPassword(data.password);
+        data.passwordHash = await hashPassword(String(data.password));
         delete data.password;
       }
       const item = await db[model].create({ data });
@@ -85,10 +109,10 @@ export function patchRoute(
     try {
       const user = await requireUser(allowed);
       const id = await idParam(ctx);
-      const data = await req.json();
+      const data = cleanWriteData(await req.json());
       if (model === "user" && data.password) {
         const { hashPassword } = await import("./auth");
-        data.passwordHash = await hashPassword(data.password);
+        data.passwordHash = await hashPassword(String(data.password));
         delete data.password;
       }
       const item = await db[model].update({ where: { id }, data });

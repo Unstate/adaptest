@@ -1,5 +1,4 @@
 import fs from "fs";
-import path from "path";
 import PDFDocument from "pdfkit";
 import { prisma } from "./db";
 import { suspiciousEventLabel } from "./labels";
@@ -53,7 +52,7 @@ export async function buildSessionPdf(sessionId: string) {
       vacancy: { include: { company: true } },
       test: true,
       result: true,
-      suspiciousEvents: true,
+      suspiciousEvents: { orderBy: { createdAt: "desc" } },
       answers: {
         include: { question: { include: { topic: true, options: true } } },
       },
@@ -88,15 +87,27 @@ export async function buildSessionPdf(sessionId: string) {
   row(doc, "ФИО кандидата", session.candidate.fullName);
   row(doc, "Email", session.candidate.email);
   row(doc, "Телефон", session.candidate.phone);
+  row(doc, "Специализация кандидата", session.candidate.specialization);
+  row(doc, "Желаемый уровень", session.candidate.desiredLevel);
+  row(doc, "Статус кандидата", session.candidate.status);
+  row(doc, "Комментарий", session.candidate.comment);
+  row(doc, "Резюме", session.candidate.resumeText);
   row(doc, "Компания-заказчик", session.vacancy.company.name);
   row(doc, "Вакансия", session.vacancy.title);
+  row(doc, "Требования вакансии", session.vacancy.requirements);
   row(doc, "Тест", session.test.title);
+  row(doc, "Описание теста", session.test.description);
   row(doc, "Дата начала", session.startedAt?.toLocaleString("ru-RU"));
   row(doc, "Дата завершения", session.completedAt?.toLocaleString("ru-RU"));
 
   section(doc, "Итоговый результат");
   if (session.result) {
     row(doc, "Итоговый процент", `${session.result.totalPercent}%`);
+    row(
+      doc,
+      "Баллы",
+      `${session.result.totalScore.toFixed(2)} из ${session.result.maxScore.toFixed(2)}`,
+    );
     row(doc, "Предполагаемый уровень", session.result.calculatedLevel);
     row(
       doc,
@@ -164,6 +175,13 @@ export async function buildSessionPdf(sessionId: string) {
       .text(
         `Тема: ${answer.question.topic.title}; сложность: ${answer.question.difficulty}; время: ${answer.timeSpentSec} сек.`,
       );
+    if (answer.question.options.length > 0) {
+      doc.text(
+        `Варианты: ${answer.question.options
+          .map((option) => `${option.isCorrect ? "✓ " : ""}${option.text}`)
+          .join(" | ")}`,
+      );
+    }
     doc.fillColor("#0f172a").text(`Ответ кандидата: ${candidateAnswer}`);
     doc.text(
       `Правильность: ${answer.isCorrect ? "верно" : "неверно"}; балл: ${answer.score}/${answer.maxScore}`,
@@ -177,7 +195,7 @@ export async function buildSessionPdf(sessionId: string) {
     doc
       .fontSize(8)
       .fillColor("#94a3b8")
-      .text(`АдапТест · страница ${i + 1} из ${pageCount}`, 40, 810, {
+      .text(`АдапТест · страница ${i + 1} из ${pageCount}`, 40, 785, {
         align: "center",
       });
   }
