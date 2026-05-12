@@ -37,7 +37,7 @@ export default function Page() {
             label: "Статус",
             options: ["OPEN", "PAUSED", "CLOSED", "ARCHIVED"],
           },
-          { name: "requirements", label: "Требования" },
+          { name: "requirements", label: "Требования", required: false },
         ]}
       />
     </AppShell>

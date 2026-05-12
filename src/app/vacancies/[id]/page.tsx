@@ -2,8 +2,11 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
+import { EntityEditForm } from "@/components/domain/entity-edit-form";
+import { readUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { labelValue } from "@/lib/labels";
+import { hasRole, permissions } from "@/lib/rbac";
 
 export default async function VacancyPage({
   params,
@@ -11,6 +14,8 @@ export default async function VacancyPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const user = await readUser();
+  const canWrite = hasRole(user?.role, permissions.vacanciesWrite);
   const vacancy = await prisma.vacancy.findUniqueOrThrow({
     where: { id },
     include: {
@@ -59,6 +64,49 @@ export default async function VacancyPage({
             ID компании: <code>{vacancy.companyId}</code>
           </p>
         </section>
+
+        <EntityEditForm
+          title="Редактировать вакансию"
+          endpoint={`/api/vacancies/${vacancy.id}`}
+          canWrite={canWrite}
+          initialValues={{
+            companyId: vacancy.companyId,
+            title: vacancy.title,
+            specialization: vacancy.specialization,
+            level: vacancy.level,
+            status: vacancy.status,
+            requirements: vacancy.requirements,
+          }}
+          fields={[
+            {
+              name: "companyId",
+              label: "Компания",
+              relation: {
+                endpoint: "/api/companies",
+                labelPath: "name",
+                placeholder: "Выберите компанию",
+              },
+            },
+            { name: "title", label: "Название" },
+            { name: "specialization", label: "Специализация" },
+            {
+              name: "level",
+              label: "Уровень",
+              options: ["JUNIOR", "MIDDLE", "SENIOR"],
+            },
+            {
+              name: "status",
+              label: "Статус",
+              options: ["OPEN", "PAUSED", "CLOSED", "ARCHIVED"],
+            },
+            {
+              name: "requirements",
+              label: "Требования",
+              type: "textarea",
+              required: false,
+            },
+          ]}
+        />
 
         <div className="grid gap-4 md:grid-cols-4">
           {[

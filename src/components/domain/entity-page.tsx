@@ -18,6 +18,7 @@ type Field = {
   label: string;
   type?: string;
   options?: string[];
+  required?: boolean;
   relation?: {
     endpoint: string;
     labelPath: string;
@@ -142,8 +143,25 @@ export function EntityPage({
     setSaving(true);
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form).entries());
+    const hasAnyValue = Object.values(data).some((value) =>
+      String(value ?? "").trim(),
+    );
+    const emptyRequiredFields = fields.filter((field) => {
+      if (field.required === false) return false;
+      return !String(data[field.name] ?? "").trim();
+    });
 
     try {
+      if (!hasAnyValue) {
+        throw new Error("Заполните обязательные поля формы");
+      }
+      if (emptyRequiredFields.length > 0) {
+        throw new Error(
+          `Заполните обязательные поля: ${emptyRequiredFields
+            .map((field) => field.label)
+            .join(", ")}`,
+        );
+      }
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },

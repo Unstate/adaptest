@@ -2,8 +2,11 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
+import { EntityEditForm } from "@/components/domain/entity-edit-form";
+import { readUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { labelValue } from "@/lib/labels";
+import { hasRole, permissions } from "@/lib/rbac";
 
 export default async function Page({
   params,
@@ -11,6 +14,8 @@ export default async function Page({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const user = await readUser();
+  const canWrite = hasRole(user?.role, permissions.candidatesWrite);
   const candidate = await prisma.candidate.findUniqueOrThrow({
     where: { id },
     include: {
@@ -37,6 +42,68 @@ export default async function Page({
           </p>
           <p>{candidate.resumeText ?? "Резюме не указано"}</p>
         </div>
+        <EntityEditForm
+          title="Редактировать кандидата"
+          endpoint={`/api/candidates/${candidate.id}`}
+          canWrite={canWrite}
+          initialValues={{
+            fullName: candidate.fullName,
+            email: candidate.email,
+            phone: candidate.phone,
+            specialization: candidate.specialization,
+            desiredLevel: candidate.desiredLevel,
+            status: candidate.status,
+            vacancyId: candidate.vacancyId,
+            resumeText: candidate.resumeText,
+            comment: candidate.comment,
+          }}
+          fields={[
+            { name: "fullName", label: "ФИО" },
+            { name: "email", label: "Email", type: "email" },
+            { name: "phone", label: "Телефон", type: "tel", required: false },
+            { name: "specialization", label: "Специализация" },
+            {
+              name: "desiredLevel",
+              label: "Желаемый уровень",
+              options: ["JUNIOR", "MIDDLE", "SENIOR"],
+            },
+            {
+              name: "status",
+              label: "Статус",
+              options: [
+                "NEW",
+                "IN_PROGRESS",
+                "TEST_ASSIGNED",
+                "TEST_COMPLETED",
+                "REJECTED",
+                "HIRED",
+                "ARCHIVED",
+              ],
+            },
+            {
+              name: "vacancyId",
+              label: "Вакансия",
+              required: false,
+              relation: {
+                endpoint: "/api/vacancies",
+                labelPath: "title",
+                placeholder: "Без вакансии",
+              },
+            },
+            {
+              name: "resumeText",
+              label: "Резюме",
+              type: "textarea",
+              required: false,
+            },
+            {
+              name: "comment",
+              label: "Комментарий",
+              type: "textarea",
+              required: false,
+            },
+          ]}
+        />
         <section className="card p-4">
           <h2 className="font-semibold">Связанные тестовые сессии</h2>
           {candidate.sessions.map((session) => (

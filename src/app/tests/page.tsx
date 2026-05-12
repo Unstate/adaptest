@@ -22,7 +22,7 @@ export default async function Page() {
         ]}
         fields={[
           { name: "title", label: "Название" },
-          { name: "description", label: "Описание" },
+          { name: "description", label: "Описание", required: false },
           { name: "specialization", label: "Специализация" },
           {
             name: "targetLevel",

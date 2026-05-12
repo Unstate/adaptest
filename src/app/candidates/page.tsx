@@ -20,7 +20,7 @@ export default function Page() {
         fields={[
           { name: "fullName", label: "ФИО" },
           { name: "email", label: "Email" },
-          { name: "phone", label: "Телефон" },
+          { name: "phone", label: "Телефон", required: false },
           { name: "specialization", label: "Специализация" },
           {
             name: "desiredLevel",
@@ -47,6 +47,7 @@ export default function Page() {
               labelPath: "title",
               placeholder: "Без вакансии",
             },
+            required: false,
           },
         ]}
       />
