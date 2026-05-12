@@ -23,7 +23,8 @@ export async function GET(req: NextRequest) {
           : undefined,
         vacancyId: req.nextUrl.searchParams.get("vacancyId") || undefined,
         desiredLevel:
-          (req.nextUrl.searchParams.get("level") as never) || undefined,
+          ((req.nextUrl.searchParams.get("desiredLevel") ||
+            req.nextUrl.searchParams.get("level")) as never) || undefined,
         status: (req.nextUrl.searchParams.get("status") as never) || undefined,
       };
     const [items, total] = await Promise.all([

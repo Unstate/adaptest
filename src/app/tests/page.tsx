@@ -30,6 +30,33 @@ export default async function Page() {
             options: ["JUNIOR", "MIDDLE", "SENIOR"],
           },
         ]}
+        filters={[
+          {
+            name: "specialization",
+            label: "Специализация",
+            options: [
+              "Frontend",
+              "Backend",
+              "Fullstack",
+              "JavaScript / Frontend",
+              "Backend / SQL / API",
+              "Adaptive Demo",
+            ],
+          },
+          {
+            name: "targetLevel",
+            label: "Целевой уровень",
+            options: ["JUNIOR", "MIDDLE", "SENIOR"],
+          },
+          {
+            name: "isActive",
+            label: "Активность",
+            options: [
+              { value: "true", label: "Активные" },
+              { value: "false", label: "Неактивные" },
+            ],
+          },
+        ]}
       />
     </AppShell>
   );

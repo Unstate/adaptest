@@ -50,6 +50,34 @@ export default function Page() {
             required: false,
           },
         ]}
+        filters={[
+          {
+            name: "vacancyId",
+            label: "Вакансия",
+            relation: {
+              endpoint: "/api/vacancies",
+              labelPath: "title",
+              placeholder: "Все вакансии",
+            },
+          },
+          {
+            name: "desiredLevel",
+            label: "Желаемый уровень",
+            options: ["JUNIOR", "MIDDLE", "SENIOR"],
+          },
+          {
+            name: "status",
+            label: "Статус",
+            options: [
+              "NEW",
+              "IN_PROGRESS",
+              "TEST_ASSIGNED",
+              "TEST_COMPLETED",
+              "REJECTED",
+              "HIRED",
+            ],
+          },
+        ]}
       />
     </AppShell>
   );

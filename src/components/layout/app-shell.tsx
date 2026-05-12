@@ -15,6 +15,7 @@ const baseNav = [
   ["/analytics", "Аналитика"],
   ["/import", "Импорт"],
   ["/logs", "Журнал"],
+  ["/maintenance", "Обслуживание"],
   ["/integrations/bitrix", "Bitrix"],
 ] as const;
 
@@ -23,7 +24,9 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
   const items = baseNav.filter(
     ([href]) =>
       (href !== "/logs" || hasRole(user?.role, permissions.logs)) &&
-      (href !== "/import" || hasRole(user?.role, permissions.import)),
+      (href !== "/import" || hasRole(user?.role, permissions.import)) &&
+      (href !== "/maintenance" ||
+        hasRole(user?.role, ["ADMIN", "SUPERUSER"])),
   );
 
   const navItems =

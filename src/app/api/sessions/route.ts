@@ -13,6 +13,7 @@ export async function GET(req: NextRequest) {
       Math.max(1, Number(req.nextUrl.searchParams.get("pageSize") || 20)),
     );
     const shouldPaginate = req.nextUrl.searchParams.has("page");
+    const hasSuspicious = req.nextUrl.searchParams.get("hasSuspicious");
     const where = {
       status: (req.nextUrl.searchParams.get("status") as never) || undefined,
       candidate: q
@@ -20,6 +21,12 @@ export async function GET(req: NextRequest) {
         : undefined,
       testId: req.nextUrl.searchParams.get("testId") || undefined,
       vacancyId: req.nextUrl.searchParams.get("vacancyId") || undefined,
+      suspiciousEvents:
+        hasSuspicious === "true"
+          ? { some: {} }
+          : hasSuspicious === "false"
+            ? { none: {} }
+            : undefined,
     };
     const [items, total] = await Promise.all([
       prisma.testSession.findMany({

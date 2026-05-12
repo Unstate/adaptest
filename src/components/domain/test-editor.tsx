@@ -1,9 +1,31 @@
 "use client";
 
 import { useState } from "react";
-import { Edit3, Loader2, Plus, Save, X } from "lucide-react";
+import { Edit3, Loader2, Plus, Save, Trash2, X } from "lucide-react";
 import { Toast, type ToastState } from "@/components/ui/toast";
 import { labelValue } from "@/lib/labels";
+
+type QuestionData = {
+  id: string;
+  text: string;
+  type: string;
+  difficulty: number;
+  weight: number;
+  timeLimitSec: number;
+  referenceAnswer?: string | null;
+  keywords?: unknown;
+  isActive?: boolean;
+  options: Array<{ id: string; text: string; isCorrect: boolean }>;
+};
+
+type TopicData = {
+  id: string;
+  title: string;
+  description: string | null;
+  order: number;
+  isRequired: boolean;
+  questions: QuestionData[];
+};
 
 type TestData = {
   id: string;
@@ -12,25 +34,7 @@ type TestData = {
   specialization: string;
   targetLevel: string;
   isActive: boolean;
-  topics: Array<{
-    id: string;
-    title: string;
-    description: string | null;
-    order: number;
-    isRequired: boolean;
-    questions: Array<{
-      id: string;
-      text: string;
-      type: string;
-      difficulty: number;
-      weight: number;
-      timeLimitSec: number;
-      referenceAnswer?: string | null;
-      keywords?: unknown;
-      isActive?: boolean;
-      options: Array<{ id: string; text: string; isCorrect: boolean }>;
-    }>;
-  }>;
+  topics: TopicData[];
 };
 
 async function parseApiError(response: Response, fallback: string) {
@@ -54,9 +58,17 @@ export function TestEditor({
   const [test, setTest] = useState(initialTest);
   const [saving, setSaving] = useState(false);
   const [creatingTopic, setCreatingTopic] = useState(false);
+  const [editingTopicId, setEditingTopicId] = useState<string | null>(null);
+  const [savingTopicId, setSavingTopicId] = useState<string | null>(null);
+  const [deletingTopicId, setDeletingTopicId] = useState<string | null>(null);
   const [creatingQuestion, setCreatingQuestion] = useState<string | null>(null);
-  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(
+    null,
+  );
   const [savingQuestionId, setSavingQuestionId] = useState<string | null>(null);
+  const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(
+    null,
+  );
   const [toast, setToast] = useState<ToastState>(null);
 
   async function saveTest(event: React.FormEvent<HTMLFormElement>) {
@@ -80,16 +92,15 @@ export function TestEditor({
         body: JSON.stringify(data),
       });
       if (!response.ok) {
-        throw new Error(
-          await parseApiError(response, "Не удалось сохранить тест"),
-        );
+        throw new Error(await parseApiError(response, "Не удалось сохранить тест"));
       }
       setTest((current) => ({ ...current, ...(data as Partial<TestData>) }));
       setToast({ type: "success", message: "Тест сохранен" });
     } catch (error) {
       setToast({
         type: "error",
-        message: error instanceof Error ? error.message : "Ошибка сохранения",
+        message:
+          error instanceof Error ? error.message : "Ошибка сохранения теста",
       });
     } finally {
       setSaving(false);
@@ -126,10 +137,83 @@ export function TestEditor({
     } catch (error) {
       setToast({
         type: "error",
-        message: error instanceof Error ? error.message : "Ошибка создания",
+        message: error instanceof Error ? error.message : "Ошибка создания темы",
       });
     } finally {
       setCreatingTopic(false);
+    }
+  }
+
+  async function saveTopic(
+    event: React.FormEvent<HTMLFormElement>,
+    topicId: string,
+  ) {
+    event.preventDefault();
+    setSavingTopicId(topicId);
+    const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+
+    try {
+      const response = await fetch(`/api/topics/${topicId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: String(data.title ?? ""),
+          description: String(data.description ?? ""),
+          order: Number(data.order ?? 1),
+          isRequired: data.isRequired === "on",
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(await parseApiError(response, "Ошибка сохранения темы"));
+      }
+      const topic = await response.json();
+      setTest((current) => ({
+        ...current,
+        topics: current.topics
+          .map((item) =>
+            item.id === topicId
+              ? { ...item, ...topic, questions: item.questions }
+              : item,
+          )
+          .sort((a, b) => a.order - b.order),
+      }));
+      setEditingTopicId(null);
+      setToast({ type: "success", message: "Тема сохранена" });
+    } catch (error) {
+      setToast({
+        type: "error",
+        message:
+          error instanceof Error ? error.message : "Ошибка сохранения темы",
+      });
+    } finally {
+      setSavingTopicId(null);
+    }
+  }
+
+  async function deleteTopic(topicId: string) {
+    if (!confirm("Удалить тему? Если тема уже используется в результатах, система сохранит данные и покажет ошибку.")) {
+      return;
+    }
+    setDeletingTopicId(topicId);
+    try {
+      const response = await fetch(`/api/topics/${topicId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error(await parseApiError(response, "Ошибка удаления темы"));
+      }
+      setTest((current) => ({
+        ...current,
+        topics: current.topics.filter((topic) => topic.id !== topicId),
+      }));
+      setToast({ type: "success", message: "Тема удалена" });
+    } catch (error) {
+      setToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Ошибка удаления темы",
+      });
+    } finally {
+      setDeletingTopicId(null);
     }
   }
 
@@ -149,9 +233,7 @@ export function TestEditor({
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        throw new Error(
-          await parseApiError(response, "Не удалось создать вопрос"),
-        );
+        throw new Error(await parseApiError(response, "Не удалось создать вопрос"));
       }
       const question = await response.json();
       setTest((current) => ({
@@ -167,7 +249,8 @@ export function TestEditor({
     } catch (error) {
       setToast({
         type: "error",
-        message: error instanceof Error ? error.message : "Ошибка создания",
+        message:
+          error instanceof Error ? error.message : "Ошибка создания вопроса",
       });
     } finally {
       setCreatingQuestion(null);
@@ -230,36 +313,73 @@ export function TestEditor({
         );
       }
       const question = await response.json();
-      setTest((current) => ({
-        ...current,
-        topics: current.topics.map((topic) =>
-          topic.id === topicId
-            ? {
-                ...topic,
-                questions: topic.questions.map((item) =>
-                  item.id === questionId ? question : item,
-                ),
-              }
-            : topic,
-        ),
-      }));
+      replaceQuestion(topicId, questionId, question);
       setEditingQuestionId(null);
       setToast({ type: "success", message: "Вопрос сохранен" });
     } catch (error) {
       setToast({
         type: "error",
-        message: error instanceof Error ? error.message : "Ошибка сохранения",
+        message:
+          error instanceof Error ? error.message : "Ошибка сохранения вопроса",
       });
     } finally {
       setSavingQuestionId(null);
     }
   }
 
-  function questionKeywords(question: TestData["topics"][number]["questions"][number]) {
+  async function deactivateQuestion(topicId: string, questionId: string) {
+    if (!confirm("Деактивировать вопрос? Он останется в старых результатах, но не будет выдаваться в новых прохождениях.")) {
+      return;
+    }
+    setDeletingQuestionId(questionId);
+    try {
+      const response = await fetch(`/api/questions/${questionId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error(
+          await parseApiError(response, "Ошибка удаления вопроса"),
+        );
+      }
+      const question = await response.json();
+      replaceQuestion(topicId, questionId, question);
+      setToast({ type: "success", message: "Вопрос деактивирован" });
+    } catch (error) {
+      setToast({
+        type: "error",
+        message:
+          error instanceof Error ? error.message : "Ошибка удаления вопроса",
+      });
+    } finally {
+      setDeletingQuestionId(null);
+    }
+  }
+
+  function replaceQuestion(
+    topicId: string,
+    questionId: string,
+    question: QuestionData,
+  ) {
+    setTest((current) => ({
+      ...current,
+      topics: current.topics.map((topic) =>
+        topic.id === topicId
+          ? {
+              ...topic,
+              questions: topic.questions.map((item) =>
+                item.id === questionId ? question : item,
+              ),
+            }
+          : topic,
+      ),
+    }));
+  }
+
+  function questionKeywords(question: QuestionData) {
     return Array.isArray(question.keywords) ? question.keywords.join(", ") : "";
   }
 
-  function correctIndexes(question: TestData["topics"][number]["questions"][number]) {
+  function correctIndexes(question: QuestionData) {
     return question.options
       .map((option, index) => (option.isCorrect ? index : null))
       .filter((index) => index !== null)
@@ -325,6 +445,7 @@ export function TestEditor({
               className="input"
               name="title"
               placeholder="Название новой темы"
+              required
             />
             <input
               className="input"
@@ -351,21 +472,123 @@ export function TestEditor({
 
       {test.topics.map((topic) => (
         <section className="card p-4" key={topic.id}>
-          <div className="mb-3 flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-semibold">
-                {topic.order}. {topic.title}
-              </h2>
-              <p className="text-sm text-slate-500">
-                ID темы: <code>{topic.id}</code>
-              </p>
+          {editingTopicId === topic.id ? (
+            <form
+              onSubmit={(event) => saveTopic(event, topic.id)}
+              className="mb-4 grid gap-3 border-b pb-4 md:grid-cols-4"
+            >
+              <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-2">
+                <span>Название темы</span>
+                <input
+                  className="input"
+                  name="title"
+                  defaultValue={topic.title}
+                  required
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-slate-600">
+                <span>Порядок</span>
+                <input
+                  className="input"
+                  name="order"
+                  type="number"
+                  min="1"
+                  defaultValue={topic.order}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  name="isRequired"
+                  type="checkbox"
+                  defaultChecked={topic.isRequired}
+                />
+                Обязательная тема
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-4">
+                <span>Описание темы</span>
+                <textarea
+                  className="input"
+                  name="description"
+                  defaultValue={topic.description ?? ""}
+                />
+              </label>
+              <div className="flex flex-wrap gap-2 md:col-span-4">
+                <button
+                  className="btn"
+                  disabled={savingTopicId === topic.id}
+                  type="submit"
+                >
+                  {savingTopicId === topic.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Сохранить тему
+                </button>
+                <button
+                  className="btn secondary"
+                  onClick={() => setEditingTopicId(null)}
+                  type="button"
+                >
+                  <X className="h-4 w-4" />
+                  Отмена
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="mb-3 flex flex-col gap-3 border-b pb-3 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <h2 className="font-semibold">
+                  {topic.order}. {topic.title}
+                </h2>
+                {topic.description && (
+                  <p className="text-sm text-slate-600">{topic.description}</p>
+                )}
+                <p className="text-sm text-slate-500">
+                  ID темы: <code>{topic.id}</code>
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="badge">
+                  {topic.isRequired ? "Обязательная" : "Дополнительная"}
+                </span>
+                {canEdit && (
+                  <>
+                    <button
+                      className="btn secondary"
+                      onClick={() => setEditingTopicId(topic.id)}
+                      type="button"
+                    >
+                      <Edit3 className="h-4 w-4" />
+                      Изменить тему
+                    </button>
+                    <button
+                      className="btn secondary"
+                      disabled={deletingTopicId === topic.id}
+                      onClick={() => deleteTopic(topic.id)}
+                      type="button"
+                    >
+                      {deletingTopicId === topic.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
+                      Удалить тему
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-            <span className="badge">{topic.isRequired ? "Обязательная" : "Дополнительная"}</span>
-          </div>
+          )}
 
           <div className="space-y-2">
             {topic.questions.map((question) => (
-              <div className="rounded-md border p-3 text-sm" key={question.id}>
+              <div
+                className={`rounded-md border p-3 text-sm ${
+                  question.isActive === false ? "bg-slate-50 opacity-75" : ""
+                }`}
+                key={question.id}
+              >
                 {editingQuestionId === question.id ? (
                   <form
                     onSubmit={(event) =>
@@ -385,7 +608,9 @@ export function TestEditor({
                       defaultValue={question.type}
                     >
                       <option value="SINGLE_CHOICE">Один вариант</option>
-                      <option value="MULTIPLE_CHOICE">Несколько вариантов</option>
+                      <option value="MULTIPLE_CHOICE">
+                        Несколько вариантов
+                      </option>
                       <option value="TEXT">Текстовый ответ</option>
                     </select>
                     <input
@@ -470,24 +695,52 @@ export function TestEditor({
                   </form>
                 ) : (
                   <>
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                       <div>
-                        <p className="font-medium">{question.text}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-medium">{question.text}</p>
+                          {question.isActive === false && (
+                            <span className="badge">Неактивен</span>
+                          )}
+                        </div>
                         <p className="text-slate-500">
                           {labelValue(question.type)} · сложность{" "}
                           {question.difficulty} · вес {question.weight} ·{" "}
                           {question.timeLimitSec} сек.
                         </p>
+                        <p className="text-xs text-slate-500">
+                          ID вопроса: <code>{question.id}</code>
+                        </p>
                       </div>
                       {canEdit && (
-                        <button
-                          className="btn secondary"
-                          onClick={() => setEditingQuestionId(question.id)}
-                          type="button"
-                        >
-                          <Edit3 className="h-4 w-4" />
-                          Изменить
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            className="btn secondary"
+                            onClick={() => setEditingQuestionId(question.id)}
+                            type="button"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                            Изменить
+                          </button>
+                          <button
+                            className="btn secondary"
+                            disabled={
+                              deletingQuestionId === question.id ||
+                              question.isActive === false
+                            }
+                            onClick={() =>
+                              deactivateQuestion(topic.id, question.id)
+                            }
+                            type="button"
+                          >
+                            {deletingQuestionId === question.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
+                            Деактивировать вопрос
+                          </button>
+                        </div>
                       )}
                     </div>
                     {question.options.length > 0 && (
@@ -504,6 +757,11 @@ export function TestEditor({
                 )}
               </div>
             ))}
+            {!topic.questions.length && (
+              <p className="rounded-md border border-dashed p-3 text-sm text-slate-500">
+                В этой теме пока нет вопросов.
+              </p>
+            )}
           </div>
 
           {canEdit && (

@@ -14,9 +14,19 @@ export async function GET(req: NextRequest) {
     const shouldPaginate = req.nextUrl.searchParams.has("page");
     const action =
       (req.nextUrl.searchParams.get("action") as never) || undefined;
+    const dateFrom = req.nextUrl.searchParams.get("dateFrom");
+    const dateTo = req.nextUrl.searchParams.get("dateTo");
     const where: any = {
       action,
+      entityType: req.nextUrl.searchParams.get("entityType") || undefined,
       sessionId: req.nextUrl.searchParams.get("sessionId") || undefined,
+      createdAt:
+        dateFrom || dateTo
+          ? {
+              gte: dateFrom ? new Date(dateFrom) : undefined,
+              lte: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
+            }
+          : undefined,
       OR: q
         ? [
             { user: { email: { contains: q, mode: "insensitive" } } },

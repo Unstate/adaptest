@@ -2,16 +2,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
   Loader2,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { Toast, type ToastState } from "@/components/ui/toast";
 import { fieldLabel, labelValue } from "@/lib/labels";
+
+type RelationConfig = {
+  endpoint: string;
+  labelPath: string;
+  placeholder: string;
+};
 
 type Field = {
   name: string;
@@ -19,11 +26,14 @@ type Field = {
   type?: string;
   options?: string[];
   required?: boolean;
-  relation?: {
-    endpoint: string;
-    labelPath: string;
-    placeholder: string;
-  };
+  relation?: RelationConfig;
+};
+
+type Filter = {
+  name: string;
+  label: string;
+  options?: Array<string | { value: string; label: string }>;
+  relation?: RelationConfig;
 };
 
 type Column = string | { key: string; label: string };
@@ -62,6 +72,7 @@ export function EntityPage({
   columns,
   detailBase,
   canWrite = true,
+  filters = [],
 }: {
   title: string;
   endpoint: string;
@@ -69,11 +80,14 @@ export function EntityPage({
   columns: Column[];
   detailBase?: string;
   canWrite?: boolean;
+  filters?: Filter[];
 }) {
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [filterValues, setFilterValues] = useState<Record<string, string>>({});
+  const [ready, setReady] = useState(false);
   const pageSize = 20;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -84,14 +98,45 @@ export function EntityPage({
     Record<string, Record<string, unknown>[]>
   >({});
 
-  async function load() {
+  const tableColumns = useMemo(
+    () => [{ key: "id", label: "ID" }, ...columns.map(normalizeColumn)],
+    [columns],
+  );
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  function buildParams(
+    nextPage = page,
+    nextQ = q,
+    nextFilters = filterValues,
+  ) {
+    const params = new URLSearchParams({
+      q: nextQ,
+      page: String(nextPage),
+      pageSize: String(pageSize),
+    });
+    for (const filter of filters) {
+      const value = nextFilters[filter.name];
+      if (value) params.set(filter.name, value);
+    }
+    return params;
+  }
+
+  function syncUrl(params: URLSearchParams) {
+    if (typeof window === "undefined") return;
+    const visibleParams = new URLSearchParams(params);
+    visibleParams.delete("pageSize");
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}?${visibleParams.toString()}`,
+    );
+  }
+
+  async function load(nextPage = page, nextQ = q, nextFilters = filterValues) {
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        q,
-        page: String(page),
-        pageSize: String(pageSize),
-      });
+      const params = buildParams(nextPage, nextQ, nextFilters);
+      syncUrl(params);
       const response = await fetch(`${endpoint}?${params.toString()}`);
       if (!response.ok) throw new Error("Не удалось загрузить данные");
       const result = await response.json();
@@ -114,7 +159,20 @@ export function EntityPage({
   }
 
   useEffect(() => {
-    fields
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    setQ(params.get("q") || "");
+    setPage(Math.max(1, Number(params.get("page") || 1)));
+    const nextFilters: Record<string, string> = {};
+    for (const filter of filters) {
+      nextFilters[filter.name] = params.get(filter.name) || "";
+    }
+    setFilterValues(nextFilters);
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    [...fields, ...filters]
       .filter((field) => field.relation)
       .forEach(async (field) => {
         try {
@@ -123,7 +181,7 @@ export function EntityPage({
           const data = await response.json();
           setRelationOptions((current) => ({
             ...current,
-            [field.name]: data,
+            [field.name]: Array.isArray(data) ? data : data.items,
           }));
         } catch {
           setRelationOptions((current) => ({
@@ -135,8 +193,8 @@ export function EntityPage({
   }, []);
 
   useEffect(() => {
-    load();
-  }, [page]);
+    if (ready) load(page);
+  }, [page, ready]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -177,11 +235,13 @@ export function EntityPage({
       }
       form.reset();
       setToast({ type: "success", message: "Запись создана" });
-      await load();
+      await load(1);
+      setPage(1);
     } catch (error) {
       setToast({
         type: "error",
-        message: error instanceof Error ? error.message : "Ошибка сохранения",
+        message:
+          error instanceof Error ? error.message : "Ошибка сохранения",
       });
     } finally {
       setSaving(false);
@@ -189,19 +249,18 @@ export function EntityPage({
   }
 
   async function remove(id: string) {
+    if (!confirm("Удалить или архивировать запись?")) return;
     setDeletingId(id);
     try {
       const response = await fetch(`${endpoint}/${id}`, { method: "DELETE" });
       if (!response.ok) {
-        throw new Error(
-          await parseApiError(response, "Не удалось удалить запись"),
-        );
+        throw new Error(await parseApiError(response, "Не удалось удалить запись"));
       }
       setToast({
         type: "success",
         message: "Запись удалена или архивирована",
       });
-      await load();
+      await load(page);
     } catch (error) {
       setToast({
         type: "error",
@@ -241,7 +300,7 @@ export function EntityPage({
           ? "Компания перенесена в архив"
           : "Компания возвращена из архива",
       });
-      await load();
+      await load(page);
     } catch (error) {
       setToast({
         type: "error",
@@ -252,11 +311,135 @@ export function EntityPage({
     }
   }
 
-  const tableColumns = [
-    { key: "id", label: "ID" },
-    ...columns.map(normalizeColumn),
-  ];
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  function applySearch() {
+    setPage(1);
+    load(1);
+  }
+
+  function resetFilters() {
+    const nextFilters = Object.fromEntries(
+      filters.map((filter) => [filter.name, ""]),
+    );
+    setQ("");
+    setFilterValues(nextFilters);
+    setPage(1);
+    load(1, "", nextFilters);
+  }
+
+  function renderFilter(filter: Filter) {
+    const value = filterValues[filter.name] ?? "";
+    const commonProps = {
+      className: "input",
+      value,
+      onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
+        setFilterValues((current) => ({
+          ...current,
+          [filter.name]: event.target.value,
+        })),
+    };
+
+    return (
+      <label
+        className="flex min-w-0 flex-col gap-1 text-sm text-slate-600"
+        key={filter.name}
+      >
+        <span>{filter.label}</span>
+        <select {...commonProps}>
+          <option value="">Все</option>
+          {filter.relation
+            ? (relationOptions[filter.name] ?? []).map((option) => (
+                <option value={String(option.id)} key={String(option.id)}>
+                  {String(
+                    readPath(option, filter.relation!.labelPath) ?? option.id,
+                  )}
+                </option>
+              ))
+            : (filter.options ?? []).map((option) => {
+                const value =
+                  typeof option === "string" ? option : option.value;
+                const label =
+                  typeof option === "string" ? labelValue(option) : option.label;
+                return (
+                  <option value={value} key={value}>
+                    {label}
+                  </option>
+                );
+              })}
+        </select>
+      </label>
+    );
+  }
+
+  function renderFormField(field: Field) {
+    if (field.relation) {
+      return (
+        <label
+          className="flex min-w-0 flex-col gap-1 text-sm text-slate-600"
+          key={field.name}
+        >
+          <span>{field.label}</span>
+          <select
+            className="input"
+            name={field.name}
+            defaultValue=""
+            disabled={saving}
+            required={field.required !== false}
+          >
+            <option value="">{field.relation.placeholder}</option>
+            {(relationOptions[field.name] ?? []).map((option) => (
+              <option value={String(option.id)} key={String(option.id)}>
+                {String(readPath(option, field.relation!.labelPath) ?? option.id)}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+    }
+
+    if (field.options) {
+      return (
+        <label
+          className="flex min-w-0 flex-col gap-1 text-sm text-slate-600"
+          key={field.name}
+        >
+          <span>{field.label}</span>
+          <select
+            className="input"
+            name={field.name}
+            defaultValue=""
+            disabled={saving}
+            required={field.required !== false}
+          >
+            <option value="" disabled>
+              {field.label}
+            </option>
+            {field.options.map((option) => (
+              <option value={option} key={option}>
+                {labelValue(option)}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+    }
+
+    return (
+      <label
+        className="flex min-w-0 flex-col gap-1 text-sm text-slate-600"
+        key={field.name}
+      >
+        <span>{field.label}</span>
+        <input
+          className="input"
+          name={field.name}
+          type={field.type || "text"}
+          placeholder={field.label}
+          disabled={saving}
+          required={field.required !== false}
+        />
+      </label>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -274,10 +457,7 @@ export function EntityPage({
           <button
             className="btn secondary"
             disabled={loading}
-            onClick={() => {
-              setPage(1);
-              if (page === 1) load();
-            }}
+            onClick={applySearch}
             type="button"
           >
             {loading ? (
@@ -290,73 +470,38 @@ export function EntityPage({
         </div>
       </div>
 
+      {filters.length > 0 && (
+        <div className="card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+          {filters.map(renderFilter)}
+          <div className="flex gap-2">
+            <button
+              className="btn secondary"
+              disabled={loading}
+              onClick={applySearch}
+              type="button"
+            >
+              <Search className="h-4 w-4" />
+              Найти
+            </button>
+            <button
+              className="btn secondary"
+              disabled={loading}
+              onClick={resetFilters}
+              type="button"
+            >
+              <X className="h-4 w-4" />
+              Сбросить фильтры
+            </button>
+          </div>
+        </div>
+      )}
+
       {canWrite ? (
         <form
           onSubmit={submit}
           className="card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3"
         >
-          {fields.map((field) =>
-            field.relation ? (
-              <label
-                className="flex min-w-0 flex-col gap-1 text-sm text-slate-600"
-                key={field.name}
-              >
-                <span>{field.label}</span>
-                <select
-                  className="input"
-                  name={field.name}
-                  defaultValue=""
-                  disabled={saving}
-                >
-                  <option value="">{field.relation.placeholder}</option>
-                  {(relationOptions[field.name] ?? []).map((option) => (
-                    <option value={String(option.id)} key={String(option.id)}>
-                      {String(
-                        readPath(option, field.relation!.labelPath) ??
-                          option.id,
-                      )}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : field.options ? (
-              <label
-                className="flex min-w-0 flex-col gap-1 text-sm text-slate-600"
-                key={field.name}
-              >
-                <span>{field.label}</span>
-                <select
-                  className="input"
-                  name={field.name}
-                  defaultValue=""
-                  disabled={saving}
-                >
-                  <option value="" disabled>
-                    {field.label}
-                  </option>
-                  {field.options.map((option) => (
-                    <option value={option} key={option}>
-                      {labelValue(option)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <label
-                className="flex min-w-0 flex-col gap-1 text-sm text-slate-600"
-                key={field.name}
-              >
-                <span>{field.label}</span>
-                <input
-                  className="input"
-                  name={field.name}
-                  type={field.type || "text"}
-                  placeholder={field.label}
-                  disabled={saving}
-                />
-              </label>
-            ),
-          )}
+          {fields.map(renderFormField)}
           <button className="btn" disabled={saving} type="submit">
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             Создать
@@ -455,7 +600,9 @@ export function EntityPage({
           <p className="p-4 text-sm text-slate-500">Загрузка данных...</p>
         )}
         {!loading && !items.length && (
-          <p className="p-4 text-sm text-slate-500">Данные не найдены</p>
+          <p className="p-4 text-sm text-slate-500">
+            Данные не найдены. Измените поисковый запрос или сбросьте фильтры.
+          </p>
         )}
         {totalPages > 1 && (
           <div className="flex items-center justify-between border-t p-3 text-sm text-slate-600">

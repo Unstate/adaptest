@@ -39,6 +39,27 @@ export default function Page() {
           },
           { name: "requirements", label: "Требования", required: false },
         ]}
+        filters={[
+          {
+            name: "companyId",
+            label: "Компания",
+            relation: {
+              endpoint: "/api/companies",
+              labelPath: "name",
+              placeholder: "Все компании",
+            },
+          },
+          {
+            name: "level",
+            label: "Уровень",
+            options: ["JUNIOR", "MIDDLE", "SENIOR"],
+          },
+          {
+            name: "status",
+            label: "Статус",
+            options: ["OPEN", "PAUSED", "CLOSED", "ARCHIVED"],
+          },
+        ]}
       />
     </AppShell>
   );

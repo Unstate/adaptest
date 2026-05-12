@@ -96,13 +96,18 @@ export async function DELETE(
   try {
     const user = await requireUser(permissions.testsWrite);
     const id = await idParam(ctx);
-    const item = await prisma.question.delete({ where: { id } });
+    const item = await prisma.question.update({
+      where: { id },
+      data: { isActive: false },
+      include: { topic: true, options: { orderBy: { order: "asc" } } },
+    });
     await prisma.auditLog.create({
       data: {
         userId: user.id,
-        action: "DELETE",
+        action: "UPDATE",
         entityType: "Question",
         entityId: id,
+        metadata: { isActive: false, operation: "soft_delete" },
       },
     });
     return Response.json(item);

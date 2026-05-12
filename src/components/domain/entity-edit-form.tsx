@@ -9,7 +9,7 @@ import { labelValue } from "@/lib/labels";
 type Field = {
   name: string;
   label: string;
-  type?: "text" | "email" | "tel" | "textarea" | "checkbox";
+  type?: "text" | "email" | "tel" | "password" | "textarea" | "checkbox";
   options?: string[];
   required?: boolean;
   relation?: {

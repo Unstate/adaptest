@@ -4,16 +4,66 @@ import { AppShell } from "@/components/layout/app-shell";
 import { prisma } from "@/lib/db";
 import { auditActionLabel } from "@/lib/labels";
 
+type LogSearchParams = {
+  page?: string;
+  q?: string;
+  action?: string;
+  entityType?: string;
+  dateFrom?: string;
+  dateTo?: string;
+};
+
+const actionOptions = [
+  "LOGIN",
+  "LOGIN_FAILED",
+  "CREATE",
+  "UPDATE",
+  "DELETE",
+  "IMPORT",
+  "EXPORT",
+  "REPORT_GENERATED",
+  "ACCESS_DENIED",
+  "TEST_STARTED",
+  "TEST_COMPLETED",
+  "SUSPICIOUS_EVENT",
+  "BACKUP_MOCK",
+];
+
+const entityOptions = [
+  "User",
+  "Company",
+  "Vacancy",
+  "Candidate",
+  "Test",
+  "Topic",
+  "Question",
+  "TestSession",
+  "Report",
+  "Analytics",
+  "Maintenance",
+];
+
 export default async function Logs({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; q?: string }>;
+  searchParams: Promise<LogSearchParams>;
 }) {
   const params = await searchParams;
   const page = Math.max(1, Number(params.page || 1));
   const pageSize = 20;
   const q = params.q || "";
+  const dateFrom = params.dateFrom || "";
+  const dateTo = params.dateTo || "";
   const where = {
+    action: (params.action as never) || undefined,
+    entityType: params.entityType || undefined,
+    createdAt:
+      dateFrom || dateTo
+        ? {
+            gte: dateFrom ? new Date(dateFrom) : undefined,
+            lte: dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined,
+          }
+        : undefined,
     OR: q
       ? [
           { user: { email: { contains: q, mode: "insensitive" as const } } },
@@ -44,6 +94,10 @@ export default async function Logs({
   function pageHref(nextPage: number) {
     const url = new URLSearchParams();
     if (q) url.set("q", q);
+    if (params.action) url.set("action", params.action);
+    if (params.entityType) url.set("entityType", params.entityType);
+    if (dateFrom) url.set("dateFrom", dateFrom);
+    if (dateTo) url.set("dateTo", dateTo);
     url.set("page", String(nextPage));
     return `/logs?${url.toString()}`;
   }
@@ -65,6 +119,63 @@ export default async function Logs({
             </button>
           </form>
         </div>
+
+        <form className="card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5">
+          <input type="hidden" name="q" value={q} />
+          <label className="flex flex-col gap-1 text-sm text-slate-600">
+            <span>Событие</span>
+            <select className="input" name="action" defaultValue={params.action || ""}>
+              <option value="">Все</option>
+              {actionOptions.map((action) => (
+                <option key={action} value={action}>
+                  {auditActionLabel[action] ?? action}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-600">
+            <span>Сущность</span>
+            <select
+              className="input"
+              name="entityType"
+              defaultValue={params.entityType || ""}
+            >
+              <option value="">Все</option>
+              {entityOptions.map((entity) => (
+                <option key={entity} value={entity}>
+                  {entity}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-600">
+            <span>Дата от</span>
+            <input
+              className="input"
+              name="dateFrom"
+              type="date"
+              defaultValue={dateFrom}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-600">
+            <span>Дата до</span>
+            <input
+              className="input"
+              name="dateTo"
+              type="date"
+              defaultValue={dateTo}
+            />
+          </label>
+          <div className="flex gap-2">
+            <button className="btn secondary" type="submit">
+              Найти
+            </button>
+            <a className="btn secondary" href="/logs">
+              Сбросить фильтры
+            </a>
+          </div>
+        </form>
+
         <div className="card overflow-auto">
           <table className="table">
             <thead>
@@ -93,7 +204,9 @@ export default async function Logs({
             </tbody>
           </table>
           {!logs.length && (
-            <p className="p-4 text-sm text-slate-500">События не найдены</p>
+            <p className="p-4 text-sm text-slate-500">
+              События не найдены. Измените поисковый запрос или сбросьте фильтры.
+            </p>
           )}
           <div className="flex items-center justify-between border-t p-3 text-sm text-slate-600">
             <span>

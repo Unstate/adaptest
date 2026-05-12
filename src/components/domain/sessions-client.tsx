@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Copy, Loader2, Plus, Search } from "lucide-react";
+import { Copy, Loader2, Plus, Search, X } from "lucide-react";
 import { Toast, type ToastState } from "@/components/ui/toast";
 import { labelValue } from "@/lib/labels";
 
@@ -25,24 +25,66 @@ export default function SessionsClient() {
   const [vacancies, setVacancies] = useState<any[]>([]);
   const [tests, setTests] = useState<any[]>([]);
   const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [testId, setTestId] = useState("");
+  const [vacancyId, setVacancyId] = useState("");
+  const [hasSuspicious, setHasSuspicious] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [ready, setReady] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
   const defaultExpiresAt = datetimeLocalValue(
     new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
   );
   const pageSize = 20;
 
-  async function load() {
+  function buildParams(
+    nextPage = page,
+    nextQ = q,
+    nextStatus = status,
+    nextTestId = testId,
+    nextVacancyId = vacancyId,
+    nextHasSuspicious = hasSuspicious,
+  ) {
+    const params = new URLSearchParams({
+      q: nextQ,
+      page: String(nextPage),
+      pageSize: String(pageSize),
+    });
+    if (nextStatus) params.set("status", nextStatus);
+    if (nextTestId) params.set("testId", nextTestId);
+    if (nextVacancyId) params.set("vacancyId", nextVacancyId);
+    if (nextHasSuspicious) params.set("hasSuspicious", nextHasSuspicious);
+    return params;
+  }
+
+  async function load(
+    nextPage = page,
+    nextQ = q,
+    nextStatus = status,
+    nextTestId = testId,
+    nextVacancyId = vacancyId,
+    nextHasSuspicious = hasSuspicious,
+  ) {
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        q,
-        page: String(page),
-        pageSize: String(pageSize),
-      });
+      const params = buildParams(
+        nextPage,
+        nextQ,
+        nextStatus,
+        nextTestId,
+        nextVacancyId,
+        nextHasSuspicious,
+      );
+      const visibleParams = new URLSearchParams(params);
+      visibleParams.delete("pageSize");
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}?${visibleParams.toString()}`,
+      );
       const response = await fetch(`/api/sessions?${params.toString()}`);
       if (!response.ok) throw new Error("Не удалось загрузить тестовые сессии");
       const result = await response.json();
@@ -65,6 +107,15 @@ export default function SessionsClient() {
   }
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setQ(params.get("q") || "");
+    setStatus(params.get("status") || "");
+    setTestId(params.get("testId") || "");
+    setVacancyId(params.get("vacancyId") || "");
+    setHasSuspicious(params.get("hasSuspicious") || "");
+    setPage(Math.max(1, Number(params.get("page") || 1)));
+    setReady(true);
+
     Promise.all([
       fetch("/api/candidates").then((response) => response.json()),
       fetch("/api/vacancies").then((response) => response.json()),
@@ -83,8 +134,8 @@ export default function SessionsClient() {
   }, []);
 
   useEffect(() => {
-    load();
-  }, [page]);
+    if (ready) load();
+  }, [page, ready]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -129,6 +180,21 @@ export default function SessionsClient() {
   }
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  function applySearch() {
+    setPage(1);
+    load(1);
+  }
+
+  function resetFilters() {
+    setQ("");
+    setStatus("");
+    setTestId("");
+    setVacancyId("");
+    setHasSuspicious("");
+    setPage(1);
+    load(1, "", "", "", "", "");
+  }
+
   return (
     <div className="space-y-4">
       <Toast toast={toast} onClose={() => setToast(null)} />
@@ -144,10 +210,7 @@ export default function SessionsClient() {
           <button
             className="btn secondary"
             disabled={loading}
-            onClick={() => {
-              setPage(1);
-              if (page === 1) load();
-            }}
+            onClick={applySearch}
             type="button"
           >
             {loading ? (
@@ -156,6 +219,88 @@ export default function SessionsClient() {
               <Search className="h-4 w-4" />
             )}
             Найти
+          </button>
+        </div>
+      </div>
+
+      <div className="card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5">
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Статус</span>
+          <select
+            className="input"
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="">Все</option>
+            {["CREATED", "IN_PROGRESS", "COMPLETED", "EXPIRED", "CANCELLED"].map(
+              (value) => (
+                <option key={value} value={value}>
+                  {labelValue(value)}
+                </option>
+              ),
+            )}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Тест</span>
+          <select
+            className="input"
+            value={testId}
+            onChange={(event) => setTestId(event.target.value)}
+          >
+            <option value="">Все тесты</option>
+            {tests.map((test) => (
+              <option key={test.id} value={test.id}>
+                {test.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Вакансия</span>
+          <select
+            className="input"
+            value={vacancyId}
+            onChange={(event) => setVacancyId(event.target.value)}
+          >
+            <option value="">Все вакансии</option>
+            {vacancies.map((vacancy) => (
+              <option key={vacancy.id} value={vacancy.id}>
+                {vacancy.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
+          <span>Подозрительная активность</span>
+          <select
+            className="input"
+            value={hasSuspicious}
+            onChange={(event) => setHasSuspicious(event.target.value)}
+          >
+            <option value="">Все</option>
+            <option value="true">Есть события</option>
+            <option value="false">Нет событий</option>
+          </select>
+        </label>
+        <div className="flex gap-2">
+          <button
+            className="btn secondary"
+            disabled={loading}
+            onClick={applySearch}
+            type="button"
+          >
+            <Search className="h-4 w-4" />
+            Найти
+          </button>
+          <button
+            className="btn secondary"
+            disabled={loading}
+            onClick={resetFilters}
+            type="button"
+          >
+            <X className="h-4 w-4" />
+            Сбросить фильтры
           </button>
         </div>
       </div>

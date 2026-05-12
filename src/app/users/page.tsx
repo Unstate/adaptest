@@ -7,6 +7,7 @@ export default function Page() {
       <EntityPage
         title="Пользователи"
         endpoint="/api/users"
+        detailBase="/users"
         columns={[
           { key: "fullName", label: "ФИО" },
           { key: "email", label: "Email" },
