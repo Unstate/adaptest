@@ -12,18 +12,43 @@ export default async function Page({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const session = await prisma.testSession.findUniqueOrThrow({
+  let session = await prisma.testSession.findUniqueOrThrow({
     where: { id },
     include: {
       candidate: true,
       vacancy: { include: { company: true } },
       test: true,
-      answers: { include: { question: { include: { topic: true } } } },
+      answers: {
+        include: { question: { include: { topic: true } } },
+        orderBy: { createdAt: "asc" },
+      },
       topicResults: { include: { topic: true } },
       result: true,
       suspiciousEvents: { orderBy: { createdAt: "desc" } },
     },
   });
+  if (
+    session.expiresAt < new Date() &&
+    !["COMPLETED", "EXPIRED", "CANCELLED"].includes(session.status)
+  ) {
+    session = await prisma.testSession.update({
+      where: { id: session.id },
+      data: { status: "EXPIRED" },
+      include: {
+        candidate: true,
+        vacancy: { include: { company: true } },
+        test: true,
+        answers: {
+          include: { question: { include: { topic: true } } },
+          orderBy: { createdAt: "asc" },
+        },
+        topicResults: { include: { topic: true } },
+        result: true,
+        suspiciousEvents: { orderBy: { createdAt: "desc" } },
+      },
+    });
+  }
+  const hasCheatingSignals = session.suspiciousEvents.length > 0;
 
   return (
     <AppShell>
@@ -32,8 +57,18 @@ export default async function Page({
           Тестовая сессия: {session.candidate.fullName}
         </h1>
         <SessionAutoRefresh status={session.status} />
-        <div className="card space-y-2 p-4 text-sm">
+        <div
+          className={`card space-y-2 p-4 text-sm ${
+            session.status === "EXPIRED" ? "border-red-300 bg-red-50" : ""
+          }`}
+        >
           <p>Статус: {labelValue(session.status)}</p>
+          <p>Срок действия ссылки: {session.expiresAt.toLocaleString("ru-RU")}</p>
+          {hasCheatingSignals && (
+            <p className="font-medium text-red-700">
+              Есть признаки списывания: зафиксирована подозрительная активность.
+            </p>
+          )}
           <p>
             Одноразовая ссылка:{" "}
             <Link
@@ -78,9 +113,9 @@ export default async function Page({
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="card p-4">
             <h2 className="font-semibold">История адаптивного выбора</h2>
-            {session.answers.map((answer) => (
+            {session.answers.map((answer, index) => (
               <p className="border-b py-2 text-sm" key={answer.id}>
-                {answer.question.topic.title}: сложность{" "}
+                {index + 1}. {answer.question.topic.title}: сложность{" "}
                 {answer.question.difficulty},{" "}
                 {answer.isCorrect ? "верно" : "неверно"}, {answer.score}/
                 {answer.maxScore}, {answer.timeSpentSec} сек.

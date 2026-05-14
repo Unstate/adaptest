@@ -29,9 +29,6 @@ export default async function Page({
       <div className="space-y-4">
         <div>
           <h1 className="text-2xl font-semibold">Редактирование теста</h1>
-          <p className="text-sm text-slate-500">
-            ID теста: <code>{test.id}</code>
-          </p>
         </div>
         <TestEditor initialTest={test} canEdit={canEdit} />
       </div>

@@ -15,14 +15,26 @@ export async function POST(
           topics: { include: { questions: { include: { options: true } } } },
         },
       },
-      answers: { include: { question: { include: { topic: true } } } },
+      answers: {
+        include: { question: { include: { topic: true } } },
+        orderBy: { createdAt: "asc" },
+      },
       topicResults: true,
     },
   });
   if (s.status === "COMPLETED")
     return Response.json({ error: "Сессия завершена" }, { status: 409 });
-  if (s.expiresAt < new Date())
+  if (s.status === "CANCELLED")
+    return Response.json({ error: "Тест не пройден: вкладка была закрыта" }, { status: 409 });
+  if (s.expiresAt < new Date()) {
+    if (!["COMPLETED", "EXPIRED", "CANCELLED"].includes(s.status)) {
+      await prisma.testSession.update({
+        where: { id: s.id },
+        data: { status: "EXPIRED" },
+      });
+    }
     return Response.json({ error: "Ссылка просрочена" }, { status: 410 });
+  }
   const session = await prisma.testSession.update({
     where: { id: s.id },
     data: { status: "IN_PROGRESS", startedAt: s.startedAt ?? new Date() },

@@ -1,9 +1,14 @@
 import { AppShell } from "@/components/layout/app-shell";
 import SessionsClient from "@/components/domain/sessions-client";
-export default function Page() {
+import { readUser } from "@/lib/auth";
+import { hasRole, permissions } from "@/lib/rbac";
+
+export default async function Page() {
+  const user = await readUser();
+  const canWrite = hasRole(user?.role, permissions.sessionsWrite);
   return (
     <AppShell>
-      <SessionsClient />
+      <SessionsClient canWrite={canWrite} />
     </AppShell>
   );
 }

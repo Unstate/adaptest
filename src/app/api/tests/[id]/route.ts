@@ -5,6 +5,4 @@ export const GET = getRoute("test", {
   sessions: true,
 });
 export const PATCH = patchRoute("test", "Test", permissions.testsWrite);
-export const DELETE = deleteRoute("test", "Test", permissions.testsWrite, {
-  isActive: false,
-});
+export const DELETE = deleteRoute("test", "Test", permissions.testsWrite, null);

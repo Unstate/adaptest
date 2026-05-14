@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { authError, requireUser } from "@/lib/auth";
 import { permissions } from "@/lib/rbac";
 import { idParam } from "@/lib/api";
+import { deleteEntity } from "@/lib/delete-entity";
 export async function GET(
   _: NextRequest,
   ctx: { params: Promise<{ id: string }> },
@@ -60,10 +61,7 @@ export async function DELETE(
   try {
     const user = await requireUser(permissions.candidatesWrite);
     const id = await idParam(ctx);
-    const item = await prisma.candidate.update({
-      where: { id },
-      data: { status: "ARCHIVED" },
-    });
+    const item = await deleteEntity("candidate", id);
     await prisma.auditLog.create({
       data: {
         userId: user.id,

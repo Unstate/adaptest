@@ -123,6 +123,69 @@ async function makeTest(
   return test;
 }
 
+async function makeAdaptiveDemoTest() {
+  const test = await prisma.test.create({
+    data: {
+      title: "Демо адаптивности: «хороший» vs «плохой»",
+      description:
+        "Демонстрирует адаптивный подбор сложности. Во всех вопросах два варианта ответа: «хороший» (правильный) и «плохой» (неправильный). Если кандидат отвечает «хороший» — алгоритм повышает сложность следующего вопроса; если «плохой» — сложность снижается.",
+      specialization: "Adaptive Demo",
+      targetLevel: "MIDDLE",
+    },
+  });
+
+  const topic = await prisma.topic.create({
+    data: {
+      testId: test.id,
+      title: "Адаптивная демонстрация",
+      description:
+        "Вопросы разной сложности (1–5). Алгоритм по результату каждого ответа выбирает следующий вопрос ближе к текущему уровню владения темой.",
+      order: 1,
+      isRequired: true,
+    },
+  });
+
+  const adaptiveQuestions: Array<{ text: string; difficulty: number }> = [
+    { text: "Простой вопрос №1 (уровень 1): выберите свой ответ.", difficulty: 1 },
+    { text: "Простой вопрос №2 (уровень 1): выберите свой ответ.", difficulty: 1 },
+    { text: "Простой вопрос №3 (уровень 1): выберите свой ответ.", difficulty: 1 },
+    { text: "Лёгкий вопрос №1 (уровень 2): выберите свой ответ.", difficulty: 2 },
+    { text: "Лёгкий вопрос №2 (уровень 2): выберите свой ответ.", difficulty: 2 },
+    { text: "Лёгкий вопрос №3 (уровень 2): выберите свой ответ.", difficulty: 2 },
+    { text: "Средний вопрос №1 (уровень 3): выберите свой ответ.", difficulty: 3 },
+    { text: "Средний вопрос №2 (уровень 3): выберите свой ответ.", difficulty: 3 },
+    { text: "Средний вопрос №3 (уровень 3): выберите свой ответ.", difficulty: 3 },
+    { text: "Сложный вопрос №1 (уровень 4): выберите свой ответ.", difficulty: 4 },
+    { text: "Сложный вопрос №2 (уровень 4): выберите свой ответ.", difficulty: 4 },
+    { text: "Сложный вопрос №3 (уровень 4): выберите свой ответ.", difficulty: 4 },
+    { text: "Очень сложный вопрос №1 (уровень 5): выберите свой ответ.", difficulty: 5 },
+    { text: "Очень сложный вопрос №2 (уровень 5): выберите свой ответ.", difficulty: 5 },
+    { text: "Очень сложный вопрос №3 (уровень 5): выберите свой ответ.", difficulty: 5 },
+  ];
+
+  for (const template of adaptiveQuestions) {
+    const question = await prisma.question.create({
+      data: {
+        topicId: topic.id,
+        text: template.text,
+        type: "SINGLE_CHOICE",
+        difficulty: template.difficulty,
+        weight: template.difficulty >= 4 ? 1.5 : 1,
+        timeLimitSec: 60 + template.difficulty * 15,
+        keywords: [],
+      },
+    });
+    await prisma.answerOption.createMany({
+      data: [
+        { questionId: question.id, text: "хороший", isCorrect: true, order: 1 },
+        { questionId: question.id, text: "плохой", isCorrect: false, order: 2 },
+      ],
+    });
+  }
+
+  return test;
+}
+
 async function main() {
   await prisma.generatedReport.deleteMany();
   await prisma.auditLog.deleteMany();
@@ -203,7 +266,7 @@ async function main() {
     {
       fullName: "Алексей Иванов",
       email: "alexey@example.com",
-      phone: "+79990000001",
+      phone: "+7 999 000 00 01",
       specialization: "Frontend",
       desiredLevel: "JUNIOR",
       vacancyId: frontendVacancy.id,
@@ -211,7 +274,7 @@ async function main() {
     {
       fullName: "Мария Сергеева",
       email: "maria@example.com",
-      phone: "+79990000002",
+      phone: "+7 999 000 00 02",
       specialization: "Backend",
       desiredLevel: "MIDDLE",
       vacancyId: backendVacancy.id,
@@ -219,7 +282,7 @@ async function main() {
     {
       fullName: "Дмитрий Орлов",
       email: "dmitry@example.com",
-      phone: "+79990000003",
+      phone: "+7 999 000 00 03",
       specialization: "Fullstack",
       desiredLevel: "MIDDLE",
       vacancyId: fullstackVacancy.id,
@@ -227,7 +290,7 @@ async function main() {
     {
       fullName: "Елена Кузнецова",
       email: "elena@example.com",
-      phone: "+79990000004",
+      phone: "+7 999 000 00 04",
       specialization: "Frontend",
       desiredLevel: "JUNIOR",
       vacancyId: frontendVacancy.id,
@@ -235,7 +298,7 @@ async function main() {
     {
       fullName: "Павел Морозов",
       email: "pavel@example.com",
-      phone: "+79990000005",
+      phone: "+7 999 000 00 05",
       specialization: "Backend",
       desiredLevel: "MIDDLE",
       vacancyId: backendVacancy.id,
@@ -265,19 +328,20 @@ async function main() {
     "MIDDLE",
     ["SQL", "HTTP API", "Node.js"],
   );
-  const adaptiveTest = await makeTest(
+  await makeTest(
     "Большой адаптивный Fullstack-тест",
     "Fullstack",
     "MIDDLE",
     ["JavaScript", "React", "Backend API", "SQL", "Безопасность"],
     12,
   );
+  const shortAdaptiveTest = await makeAdaptiveDemoTest();
 
   await prisma.testSession.create({
     data: {
       candidateId: candidates[0].id,
       vacancyId: frontendVacancy.id,
-      testId: adaptiveTest.id,
+      testId: shortAdaptiveTest.id,
       token: "demo-open-token",
       expiresAt: new Date(Date.now() + 7 * 86400000),
       createdById: manager.id,

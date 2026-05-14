@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2, Save } from "lucide-react";
 import { Toast, type ToastState } from "@/components/ui/toast";
 import { labelValue } from "@/lib/labels";
+import { formatRussianPhone, isRussianPhone } from "@/lib/phone";
 
 type Field = {
   name: string;
@@ -16,6 +17,7 @@ type Field = {
     endpoint: string;
     labelPath: string;
     placeholder: string;
+    currentLabel?: string;
   };
 };
 
@@ -41,19 +43,41 @@ export function EntityEditForm({
   fields,
   initialValues,
   canWrite = true,
+  writeRolesLabel,
 }: {
   title?: string;
   endpoint: string;
   fields: Field[];
   initialValues: Record<string, unknown>;
   canWrite?: boolean;
+  writeRolesLabel?: string;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(initialValues).map(([key, value]) => [
+        key,
+        String(value ?? ""),
+      ]),
+    ),
+  );
   const [relationOptions, setRelationOptions] = useState<
     Record<string, Record<string, unknown>[]>
   >({});
+
+  useEffect(() => {
+    setFieldValues(
+      Object.fromEntries(
+        Object.entries(initialValues).map(([key, value]) => [
+          key,
+          String(value ?? ""),
+        ]),
+      ),
+    );
+  }, [initialValues]);
 
   useEffect(() => {
     fields
@@ -65,7 +89,7 @@ export function EntityEditForm({
           const data = await response.json();
           setRelationOptions((current) => ({
             ...current,
-            [field.name]: data,
+            [field.name]: Array.isArray(data) ? data : data.items,
           }));
         } catch {
           setRelationOptions((current) => ({ ...current, [field.name]: [] }));
@@ -85,20 +109,15 @@ export function EntityEditForm({
         data[field.name] = data[field.name] === "on";
       }
     }
+    normalizePhoneFields(data);
 
-    const emptyRequiredFields = fields.filter((field) => {
-      if (field.required === false || field.type === "checkbox") return false;
-      return !String(data[field.name] ?? "").trim();
-    });
+    const nextErrors = validateFormData(data);
+    setErrors(nextErrors);
 
     setSaving(true);
     try {
-      if (emptyRequiredFields.length > 0) {
-        throw new Error(
-          `Заполните обязательные поля: ${emptyRequiredFields
-            .map((field) => field.label)
-            .join(", ")}`,
-        );
+      if (Object.keys(nextErrors).length > 0) {
+        throw new Error("Проверьте поля формы");
       }
 
       const response = await fetch(endpoint, {
@@ -111,6 +130,7 @@ export function EntityEditForm({
           await parseApiError(response, "Не удалось сохранить изменения"),
         );
       }
+      setErrors({});
       setToast({ type: "success", message: "Изменения сохранены" });
       router.refresh();
     } catch (error) {
@@ -123,10 +143,92 @@ export function EntityEditForm({
     }
   }
 
+  function validateFormData(data: Record<string, unknown>) {
+    const nextErrors: Record<string, string> = {};
+    for (const field of fields) {
+      if (field.type === "checkbox") continue;
+      const value = String(data[field.name] ?? "").trim();
+      if (field.required !== false && !value) {
+        nextErrors[field.name] = `${field.label}: заполните поле`;
+        continue;
+      }
+      if (!value) continue;
+      if (
+        ["name", "title"].includes(field.name) &&
+        (value.length < 3 || value.length > 20)
+      ) {
+        nextErrors[field.name] = `${field.label}: от 3 до 20 символов`;
+      }
+      if (field.name === "inn" && !/^\d+$/.test(value)) {
+        nextErrors[field.name] = `${field.label}: только цифры`;
+      }
+      if (
+        field.name === "contactPerson" &&
+        !/^[А-Яа-яЁё\s-]{3,30}$/.test(value)
+      ) {
+        nextErrors[field.name] =
+          `${field.label}: только русские буквы, от 3 до 30 символов`;
+      }
+      if (
+        field.name.toLowerCase().includes("email") &&
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+      ) {
+        nextErrors[field.name] =
+          `${field.label}: используйте формат test@test.test`;
+      }
+      if (
+        field.name.toLowerCase().includes("phone") &&
+        !isRussianPhone(value)
+      ) {
+        nextErrors[field.name] =
+          `${field.label}: используйте формат +7 910 692 56 70`;
+      }
+    }
+    return nextErrors;
+  }
+
+  function normalizePhoneFields(data: Record<string, unknown>) {
+    for (const field of fields) {
+      if (!field.name.toLowerCase().includes("phone")) continue;
+      const value = String(data[field.name] ?? "").trim();
+      if (value) data[field.name] = formatRussianPhone(value);
+    }
+  }
+
+  function formatPhoneInput(event: React.FocusEvent<HTMLInputElement>) {
+    if (!event.currentTarget.value.trim()) return;
+    event.currentTarget.value = formatRussianPhone(event.currentTarget.value);
+    clearFieldError(event.currentTarget.name);
+  }
+
+  function formatPhoneChange(event: React.ChangeEvent<HTMLInputElement>) {
+    if (!event.currentTarget.value.trim()) {
+      clearFieldError(event.currentTarget.name);
+      return;
+    }
+    event.currentTarget.value = formatRussianPhone(event.currentTarget.value);
+    clearFieldError(event.currentTarget.name);
+  }
+
+  function clearFieldError(name: string) {
+    setErrors((current) => {
+      if (!current[name]) return current;
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
+  }
+
+  function updateFieldValue(name: string, value: string) {
+    setFieldValues((current) => ({ ...current, [name]: value }));
+    clearFieldError(name);
+  }
+
   if (!canWrite) {
     return (
       <section className="card p-4 text-sm text-slate-600">
-        У вашей роли нет прав на редактирование этой записи.
+        Функционал не доступен для данной роли.
+        {writeRolesLabel ? ` Доступен для ролей: ${writeRolesLabel}.` : ""}
       </section>
     );
   }
@@ -137,10 +239,15 @@ export function EntityEditForm({
       <h2 className="mb-3 font-semibold">{title}</h2>
       <form
         onSubmit={submit}
+        noValidate
         className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3"
       >
         {fields.map((field) => {
-          const value = initialValues[field.name];
+          const value = fieldValues[field.name] ?? "";
+          const error = errors[field.name];
+          const inputType =
+            field.type ||
+            (field.name.toLowerCase().includes("phone") ? "tel" : "text");
           if (field.type === "checkbox") {
             return (
               <label
@@ -150,7 +257,7 @@ export function EntityEditForm({
                 <input
                   name={field.name}
                   type="checkbox"
-                  defaultChecked={Boolean(value)}
+                  defaultChecked={value === "true"}
                   disabled={saving}
                 />
                 {field.label}
@@ -168,11 +275,24 @@ export function EntityEditForm({
                 <select
                   className="input"
                   name={field.name}
-                  defaultValue={String(value ?? "")}
+                  value={value}
                   disabled={saving}
-                >
-                  <option value="">{field.relation.placeholder}</option>
-                  {(relationOptions[field.name] ?? []).map((option) => (
+                  aria-invalid={Boolean(error)}
+                  onChange={(event) =>
+                    updateFieldValue(field.name, event.target.value)
+                  }
+                  >
+                    <option value="">{field.relation.placeholder}</option>
+                    {Boolean(value) &&
+                      !(relationOptions[field.name] ?? []).some(
+                        (option) => String(option.id) === value,
+                      ) && (
+                        <option value={value}>
+                          {field.relation.currentLabel ??
+                            `Текущее значение: ${value}`}
+                        </option>
+                      )}
+                    {(relationOptions[field.name] ?? []).map((option) => (
                     <option value={String(option.id)} key={String(option.id)}>
                       {String(
                         readPath(option, field.relation!.labelPath) ??
@@ -181,6 +301,7 @@ export function EntityEditForm({
                     </option>
                   ))}
                 </select>
+                <p className="field-error">{error}</p>
               </label>
             );
           }
@@ -195,8 +316,12 @@ export function EntityEditForm({
                 <select
                   className="input"
                   name={field.name}
-                  defaultValue={String(value ?? "")}
+                  value={value}
                   disabled={saving}
+                  aria-invalid={Boolean(error)}
+                  onChange={(event) =>
+                    updateFieldValue(field.name, event.target.value)
+                  }
                 >
                   {field.options.map((option) => (
                     <option value={option} key={option}>
@@ -204,6 +329,7 @@ export function EntityEditForm({
                     </option>
                   ))}
                 </select>
+                <p className="field-error">{error}</p>
               </label>
             );
           }
@@ -220,7 +346,10 @@ export function EntityEditForm({
                   name={field.name}
                   defaultValue={String(value ?? "")}
                   disabled={saving}
+                  aria-invalid={Boolean(error)}
+                  onChange={() => clearFieldError(field.name)}
                 />
+                <p className="field-error">{error}</p>
               </label>
             );
           }
@@ -234,14 +363,31 @@ export function EntityEditForm({
               <input
                 className="input"
                 name={field.name}
-                type={field.type || "text"}
+                type={inputType}
+                placeholder={
+                  field.name.toLowerCase().includes("phone")
+                    ? "+7 910 692 56 70"
+                    : undefined
+                }
                 defaultValue={String(value ?? "")}
                 disabled={saving}
+                aria-invalid={Boolean(error)}
+                onChange={
+                  field.name.toLowerCase().includes("phone")
+                    ? formatPhoneChange
+                    : () => clearFieldError(field.name)
+                }
+                onBlur={
+                  field.name.toLowerCase().includes("phone")
+                    ? formatPhoneInput
+                    : undefined
+                }
               />
+              <p className="field-error">{error}</p>
             </label>
           );
         })}
-        <button className="btn" disabled={saving} type="submit">
+        <button className="btn mb-5 self-end" disabled={saving} type="submit">
           {saving ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (

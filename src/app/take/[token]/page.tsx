@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Toast, type ToastState } from "@/components/ui/toast";
 
@@ -40,6 +40,7 @@ export default function TakePage({
   const [starting, setStarting] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
+  const lastEventRef = useRef<{ type: string; at: number } | null>(null);
 
   const canAnswer = useMemo(() => {
     if (!question || answering) return false;
@@ -63,6 +64,14 @@ export default function TakePage({
 
   async function recordEvent(type: string, metadata = {}) {
     if (!token) return;
+    const now = Date.now();
+    if (
+      lastEventRef.current?.type === type &&
+      now - lastEventRef.current.at < 2000
+    ) {
+      return;
+    }
+    lastEventRef.current = { type, at: now };
     await fetch(`/api/take/${token}/event`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -74,8 +83,19 @@ export default function TakePage({
     }).catch(() => undefined);
   }
 
+  function recordCloseEvent() {
+    if (!token || !question) return;
+    const payload = JSON.stringify({
+      type: "TEST_CLOSED",
+      questionId: question.id,
+      metadata: { reason: "beforeunload" },
+    });
+    const blob = new Blob([payload], { type: "application/json" });
+    navigator.sendBeacon?.(`/api/take/${token}/event`, blob);
+  }
+
   useEffect(() => {
-    if (!started) return;
+    if (!started || !question) return;
     const onBlur = () => recordEvent("BLUR_WINDOW");
     const onVisibilityChange = () => {
       if (document.hidden) {
@@ -83,8 +103,11 @@ export default function TakePage({
       }
     };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      recordEvent("TAB_CLOSE_ATTEMPT");
+      recordCloseEvent();
       event.preventDefault();
+      event.returnValue =
+        "если вы закроете данную вкладку тест будет не пройденным";
+      return event.returnValue;
     };
 
     window.addEventListener("blur", onBlur);
@@ -165,7 +188,8 @@ export default function TakePage({
       setQuestionStartedAt(Date.now());
       setToast({ type: "success", message: "Ответ записан" });
 
-      if (result.completed) {
+    if (result.completed) {
+        setStarted(false);
         setState({
           completed: true,
           message: "Тест завершен. Спасибо за прохождение.",

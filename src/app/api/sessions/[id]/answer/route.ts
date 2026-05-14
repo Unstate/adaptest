@@ -41,6 +41,9 @@ export async function POST(
       ev.isCorrect,
       question.difficulty,
     );
+    const totalScore = (prev?.score ?? 0) + ans.score;
+    const totalMaxScore = (prev?.maxScore ?? 0) + ans.maxScore;
+    const totalPercent = totalMaxScore ? (totalScore / totalMaxScore) * 100 : 0;
     await prisma.topicResult.upsert({
       where: {
         sessionId_topicId: { sessionId: id, topicId: question.topicId },
@@ -54,8 +57,9 @@ export async function POST(
         masteryScore: mastery,
       },
       update: {
-        score: { increment: ans.score },
-        maxScore: { increment: ans.maxScore },
+        score: totalScore,
+        maxScore: totalMaxScore,
+        percent: totalPercent,
         masteryScore: mastery,
       },
     });

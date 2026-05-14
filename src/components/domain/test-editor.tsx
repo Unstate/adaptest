@@ -69,7 +69,37 @@ export function TestEditor({
   const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(
     null,
   );
+  const [questionTypes, setQuestionTypes] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<ToastState>(null);
+  const [formErrors, setFormErrors] = useState<
+    Record<string, Record<string, string>>
+  >({});
+
+  function setScopeErrors(scope: string, errors: Record<string, string>) {
+    setFormErrors((current) => ({ ...current, [scope]: errors }));
+  }
+
+  function clearScopeFieldError(scope: string, field: string) {
+    setFormErrors((current) => {
+      if (!current[scope]?.[field]) return current;
+      const nextScope = { ...current[scope] };
+      delete nextScope[field];
+      return { ...current, [scope]: nextScope };
+    });
+  }
+
+  function clearScope(scope: string) {
+    setFormErrors((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+  }
+
+  function fieldError(scope: string, field: string) {
+    return formErrors[scope]?.[field];
+  }
 
   async function saveTest(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,16 +139,21 @@ export function TestEditor({
 
   async function createTopic(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setCreatingTopic(true);
     const form = event.currentTarget;
-    const data = Object.fromEntries(new FormData(form).entries());
-
+    const scope = "topic-create";
+    const { payload, errors } = buildTopicPayload(form);
+    setScopeErrors(scope, errors);
+    if (Object.keys(errors).length > 0) {
+      setToast({ type: "error", message: "Проверьте поля формы темы" });
+      return;
+    }
+    setCreatingTopic(true);
     try {
       const response = await fetch("/api/topics", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          ...data,
+          ...payload,
           testId: test.id,
           order: test.topics.length + 1,
           isRequired: true,
@@ -133,6 +168,7 @@ export function TestEditor({
         topics: [...current.topics, { ...topic, questions: [] }],
       }));
       form.reset();
+      clearScope(scope);
       setToast({ type: "success", message: "Тема добавлена" });
     } catch (error) {
       setToast({
@@ -149,19 +185,21 @@ export function TestEditor({
     topicId: string,
   ) {
     event.preventDefault();
+    const scope = `topic-edit-${topicId}`;
+    const { payload, errors } = buildTopicPayload(event.currentTarget, {
+      withOrder: true,
+    });
+    setScopeErrors(scope, errors);
+    if (Object.keys(errors).length > 0) {
+      setToast({ type: "error", message: "Проверьте поля формы темы" });
+      return;
+    }
     setSavingTopicId(topicId);
-    const data = Object.fromEntries(new FormData(event.currentTarget).entries());
-
     try {
       const response = await fetch(`/api/topics/${topicId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          title: String(data.title ?? ""),
-          description: String(data.description ?? ""),
-          order: Number(data.order ?? 1),
-          isRequired: data.isRequired === "on",
-        }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
         throw new Error(await parseApiError(response, "Ошибка сохранения темы"));
@@ -178,6 +216,7 @@ export function TestEditor({
           .sort((a, b) => a.order - b.order),
       }));
       setEditingTopicId(null);
+      clearScope(scope);
       setToast({ type: "success", message: "Тема сохранена" });
     } catch (error) {
       setToast({
@@ -222,10 +261,15 @@ export function TestEditor({
     topicId: string,
   ) {
     event.preventDefault();
-    setCreatingQuestion(topicId);
     const form = event.currentTarget;
-    const payload = questionPayloadFromForm(form, topicId);
-
+    const scope = `question-create-${topicId}`;
+    const { payload, errors } = buildQuestionPayload(form, topicId);
+    setScopeErrors(scope, errors);
+    if (Object.keys(errors).length > 0) {
+      setToast({ type: "error", message: "Проверьте поля формы вопроса" });
+      return;
+    }
+    setCreatingQuestion(topicId);
     try {
       const response = await fetch("/api/questions", {
         method: "POST",
@@ -245,6 +289,7 @@ export function TestEditor({
         ),
       }));
       form.reset();
+      clearScope(scope);
       setToast({ type: "success", message: "Вопрос добавлен" });
     } catch (error) {
       setToast({
@@ -257,39 +302,136 @@ export function TestEditor({
     }
   }
 
-  function questionPayloadFromForm(form: HTMLFormElement, topicId?: string) {
+  function buildQuestionPayload(form: HTMLFormElement, topicId?: string) {
     const data = Object.fromEntries(new FormData(form).entries());
-    const correctIndexes = String(data.correctIndexes ?? data.correctIndex ?? "0")
-      .split(",")
-      .map((value) => Number(value.trim()))
-      .filter((value) => Number.isFinite(value));
+    const type = String(data.type ?? "SINGLE_CHOICE");
+    const text = String(data.text ?? "").trim();
+    const referenceAnswer = String(data.referenceAnswer ?? "").trim();
     const optionTexts = String(data.options ?? "")
       .split("\n")
       .map((value) => value.trim())
       .filter(Boolean);
-    const type = String(data.type ?? "SINGLE_CHOICE");
+    const correctRaw = String(data.correctIndexes ?? data.correctIndex ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const correctNumbers = correctRaw.map((value) => Number(value));
+    const keywords = String(data.keywords ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const difficultyRaw = Number(data.difficulty);
+    const weightRaw = Number(data.weight);
+    const timeLimitRaw = Number(data.timeLimitSec);
 
-    return {
+    const errors: Record<string, string> = {};
+    if (text.length < 3) {
+      errors.text = "Текст вопроса: минимум 3 символа";
+    } else if (text.length > 500) {
+      errors.text = "Текст вопроса: максимум 500 символов";
+    }
+    if (
+      !Number.isFinite(difficultyRaw) ||
+      difficultyRaw < 1 ||
+      difficultyRaw > 5 ||
+      !Number.isInteger(difficultyRaw)
+    ) {
+      errors.difficulty = "Сложность: целое число от 1 до 5";
+    }
+    if (!Number.isFinite(weightRaw) || weightRaw < 0.1 || weightRaw > 5) {
+      errors.weight = "Вес: число от 0.1 до 5";
+    }
+    if (!Number.isFinite(timeLimitRaw) || timeLimitRaw < 10) {
+      errors.timeLimitSec = "Время ответа: минимум 10 секунд";
+    }
+    if (type === "TEXT") {
+      if (referenceAnswer.length < 3) {
+        errors.referenceAnswer = "Эталонный ответ: минимум 3 символа";
+      }
+    } else {
+      if (optionTexts.length < 2) {
+        errors.options = "Варианты ответа: минимум 2 непустых варианта";
+      } else if (optionTexts.length > 10) {
+        errors.options = "Варианты ответа: максимум 10 вариантов";
+      }
+      if (correctNumbers.length === 0 || correctNumbers.some((value) => !Number.isFinite(value))) {
+        errors.correctIndexes = "Укажите номер правильного варианта (например, 1 или 1,3)";
+      } else if (
+        correctNumbers.some(
+          (value) => !Number.isInteger(value) || value < 1 || value > optionTexts.length,
+        )
+      ) {
+        errors.correctIndexes =
+          optionTexts.length > 0
+            ? `Номера должны быть от 1 до ${optionTexts.length}`
+            : "Сначала укажите варианты ответа";
+      } else if (type === "SINGLE_CHOICE" && correctNumbers.length > 1) {
+        errors.correctIndexes = "Для одного варианта укажите только один номер";
+      } else if (new Set(correctNumbers).size !== correctNumbers.length) {
+        errors.correctIndexes = "Номера правильных вариантов не должны повторяться";
+      }
+    }
+
+    const correctIndexes = correctNumbers.map((value) => value - 1);
+    const payload = {
       ...(topicId ? { topicId } : {}),
-      text: String(data.text ?? ""),
+      text,
       type,
-      difficulty: Number(data.difficulty),
-      weight: Number(data.weight),
-      timeLimitSec: Number(data.timeLimitSec),
-      referenceAnswer: data.referenceAnswer || null,
-      keywords: String(data.keywords || "")
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean),
+      difficulty: Math.min(5, Math.max(1, Math.round(difficultyRaw) || 1)),
+      weight: Math.min(5, Math.max(0.1, weightRaw || 1)),
+      timeLimitSec: Math.max(10, Math.round(timeLimitRaw) || 60),
+      referenceAnswer: type === "TEXT" ? referenceAnswer || null : null,
+      keywords,
       isActive: "isActive" in data ? data.isActive === "on" : true,
       options:
         type === "TEXT"
           ? []
-          : optionTexts.map((text, index) => ({
-              text,
+          : optionTexts.map((value, index) => ({
+              text: value,
               isCorrect: correctIndexes.includes(index),
             })),
     };
+    return { payload, errors };
+  }
+
+  function buildTopicPayload(form: HTMLFormElement, options?: { withOrder?: boolean }) {
+    const data = Object.fromEntries(new FormData(form).entries());
+    const title = String(data.title ?? "").trim();
+    const description = String(data.description ?? "").trim();
+    const orderRaw = Number(data.order ?? 1);
+    const errors: Record<string, string> = {};
+    if (title.length < 3) {
+      errors.title = "Название темы: минимум 3 символа";
+    } else if (title.length > 100) {
+      errors.title = "Название темы: максимум 100 символов";
+    }
+    if (description.length > 500) {
+      errors.description = "Описание темы: максимум 500 символов";
+    }
+    if (
+      options?.withOrder &&
+      (!Number.isFinite(orderRaw) || !Number.isInteger(orderRaw) || orderRaw < 1)
+    ) {
+      errors.order = "Порядок: целое число от 1";
+    }
+    const payload: {
+      title: string;
+      description: string;
+      order?: number;
+      isRequired?: boolean;
+    } = {
+      title,
+      description,
+    };
+    if (options?.withOrder) {
+      payload.order = Math.max(1, Math.round(orderRaw) || 1);
+      payload.isRequired = data.isRequired === "on";
+    }
+    return { payload, errors };
+  }
+
+  function questionTypeKey(scope: string, fallback: string) {
+    return questionTypes[scope] ?? fallback;
   }
 
   async function saveQuestion(
@@ -298,9 +440,14 @@ export function TestEditor({
     questionId: string,
   ) {
     event.preventDefault();
+    const scope = `question-edit-${questionId}`;
+    const { payload, errors } = buildQuestionPayload(event.currentTarget);
+    setScopeErrors(scope, errors);
+    if (Object.keys(errors).length > 0) {
+      setToast({ type: "error", message: "Проверьте поля формы вопроса" });
+      return;
+    }
     setSavingQuestionId(questionId);
-    const payload = questionPayloadFromForm(event.currentTarget);
-
     try {
       const response = await fetch(`/api/questions/${questionId}`, {
         method: "PATCH",
@@ -315,6 +462,7 @@ export function TestEditor({
       const question = await response.json();
       replaceQuestion(topicId, questionId, question);
       setEditingQuestionId(null);
+      clearScope(scope);
       setToast({ type: "success", message: "Вопрос сохранен" });
     } catch (error) {
       setToast({
@@ -381,7 +529,7 @@ export function TestEditor({
 
   function correctIndexes(question: QuestionData) {
     return question.options
-      .map((option, index) => (option.isCorrect ? index : null))
+      .map((option, index) => (option.isCorrect ? index + 1 : null))
       .filter((index) => index !== null)
       .join(", ");
   }
@@ -437,30 +585,57 @@ export function TestEditor({
             </button>
           </form>
 
-          <form
-            onSubmit={createTopic}
-            className="card grid items-end gap-3 p-4 md:grid-cols-3"
-          >
-            <input
-              className="input"
-              name="title"
-              placeholder="Название новой темы"
-              required
-            />
-            <input
-              className="input"
-              name="description"
-              placeholder="Описание темы"
-            />
-            <button className="btn" disabled={creatingTopic} type="submit">
-              {creatingTopic ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Plus className="h-4 w-4" />
-              )}
-              Добавить тему
-            </button>
-          </form>
+          <section className="card p-4">
+            <h2 className="mb-3 font-semibold">Форма создания темы</h2>
+            <form
+              onSubmit={createTopic}
+              noValidate
+              className="grid items-end gap-3 md:grid-cols-3"
+            >
+              <label className="flex flex-col gap-1 text-sm text-slate-600">
+                <span>Название новой темы</span>
+                <input
+                  className="input"
+                  name="title"
+                  placeholder="Например, JavaScript"
+                  aria-invalid={Boolean(fieldError("topic-create", "title"))}
+                  onChange={() => clearScopeFieldError("topic-create", "title")}
+                />
+                <p className="field-error">
+                  {fieldError("topic-create", "title")}
+                </p>
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-slate-600">
+                <span>Описание темы</span>
+                <input
+                  className="input"
+                  name="description"
+                  placeholder="Краткое описание"
+                  aria-invalid={Boolean(
+                    fieldError("topic-create", "description"),
+                  )}
+                  onChange={() =>
+                    clearScopeFieldError("topic-create", "description")
+                  }
+                />
+                <p className="field-error">
+                  {fieldError("topic-create", "description")}
+                </p>
+              </label>
+              <button
+                className="btn mb-5 self-end"
+                disabled={creatingTopic}
+                type="submit"
+              >
+                {creatingTopic ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                Добавить тему
+              </button>
+            </form>
+          </section>
         </>
       ) : (
         <div className="card p-4 text-sm text-slate-600">
@@ -475,6 +650,7 @@ export function TestEditor({
           {editingTopicId === topic.id ? (
             <form
               onSubmit={(event) => saveTopic(event, topic.id)}
+              noValidate
               className="mb-4 grid gap-3 border-b pb-4 md:grid-cols-4"
             >
               <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-2">
@@ -483,8 +659,16 @@ export function TestEditor({
                   className="input"
                   name="title"
                   defaultValue={topic.title}
-                  required
+                  aria-invalid={Boolean(
+                    fieldError(`topic-edit-${topic.id}`, "title"),
+                  )}
+                  onChange={() =>
+                    clearScopeFieldError(`topic-edit-${topic.id}`, "title")
+                  }
                 />
+                <p className="field-error">
+                  {fieldError(`topic-edit-${topic.id}`, "title")}
+                </p>
               </label>
               <label className="flex flex-col gap-1 text-sm text-slate-600">
                 <span>Порядок</span>
@@ -494,15 +678,28 @@ export function TestEditor({
                   type="number"
                   min="1"
                   defaultValue={topic.order}
+                  aria-invalid={Boolean(
+                    fieldError(`topic-edit-${topic.id}`, "order"),
+                  )}
+                  onChange={() =>
+                    clearScopeFieldError(`topic-edit-${topic.id}`, "order")
+                  }
                 />
+                <p className="field-error">
+                  {fieldError(`topic-edit-${topic.id}`, "order")}
+                </p>
               </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  name="isRequired"
-                  type="checkbox"
-                  defaultChecked={topic.isRequired}
-                />
-                Обязательная тема
+              <label className="flex flex-col gap-1 text-sm text-slate-600">
+                <span>Тип темы</span>
+                <span className="flex h-10 items-center gap-2">
+                  <input
+                    name="isRequired"
+                    type="checkbox"
+                    defaultChecked={topic.isRequired}
+                  />
+                  Обязательная тема
+                </span>
+                <p className="field-error" />
               </label>
               <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-4">
                 <span>Описание темы</span>
@@ -510,7 +707,19 @@ export function TestEditor({
                   className="input"
                   name="description"
                   defaultValue={topic.description ?? ""}
+                  aria-invalid={Boolean(
+                    fieldError(`topic-edit-${topic.id}`, "description"),
+                  )}
+                  onChange={() =>
+                    clearScopeFieldError(
+                      `topic-edit-${topic.id}`,
+                      "description",
+                    )
+                  }
                 />
+                <p className="field-error">
+                  {fieldError(`topic-edit-${topic.id}`, "description")}
+                </p>
               </label>
               <div className="flex flex-wrap gap-2 md:col-span-4">
                 <button
@@ -544,9 +753,6 @@ export function TestEditor({
                 {topic.description && (
                   <p className="text-sm text-slate-600">{topic.description}</p>
                 )}
-                <p className="text-sm text-slate-500">
-                  ID темы: <code>{topic.id}</code>
-                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="badge">
@@ -594,82 +800,248 @@ export function TestEditor({
                     onSubmit={(event) =>
                       saveQuestion(event, topic.id, question.id)
                     }
+                    noValidate
                     className="grid gap-3 md:grid-cols-3"
                   >
-                    <textarea
-                      className="input md:col-span-3"
-                      name="text"
-                      defaultValue={question.text}
-                      required
-                    />
-                    <select
-                      className="input"
-                      name="type"
-                      defaultValue={question.type}
-                    >
-                      <option value="SINGLE_CHOICE">Один вариант</option>
-                      <option value="MULTIPLE_CHOICE">
-                        Несколько вариантов
-                      </option>
-                      <option value="TEXT">Текстовый ответ</option>
-                    </select>
-                    <input
-                      className="input"
-                      name="difficulty"
-                      type="number"
-                      min="1"
-                      max="5"
-                      defaultValue={question.difficulty}
-                    />
-                    <input
-                      className="input"
-                      name="weight"
-                      type="number"
-                      min="0.1"
-                      step="0.1"
-                      defaultValue={question.weight}
-                    />
-                    <input
-                      className="input"
-                      name="timeLimitSec"
-                      type="number"
-                      min="10"
-                      defaultValue={question.timeLimitSec}
-                    />
-                    <input
-                      className="input"
-                      name="correctIndexes"
-                      defaultValue={correctIndexes(question)}
-                      placeholder="Правильные варианты: 0 или 0,2"
-                    />
-                    <input
-                      className="input"
-                      name="keywords"
-                      defaultValue={questionKeywords(question)}
-                      placeholder="Ключевые слова через запятую"
-                    />
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        name="isActive"
-                        type="checkbox"
-                        defaultChecked={question.isActive ?? true}
+                    <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-3">
+                      <span>Текст вопроса</span>
+                      <textarea
+                        className="input"
+                        name="text"
+                        defaultValue={question.text}
+                        aria-invalid={Boolean(
+                          fieldError(`question-edit-${question.id}`, "text"),
+                        )}
+                        onChange={() =>
+                          clearScopeFieldError(
+                            `question-edit-${question.id}`,
+                            "text",
+                          )
+                        }
                       />
-                      Активен
+                      <p className="field-error">
+                        {fieldError(`question-edit-${question.id}`, "text")}
+                      </p>
                     </label>
-                    <textarea
-                      className="input md:col-span-3"
-                      name="options"
-                      defaultValue={question.options
-                        .map((option) => option.text)
-                        .join("\n")}
-                      placeholder="Варианты ответа, каждый с новой строки"
-                    />
-                    <textarea
-                      className="input md:col-span-3"
-                      name="referenceAnswer"
-                      defaultValue={question.referenceAnswer ?? ""}
-                      placeholder="Эталонный ответ"
-                    />
+                    <label className="flex flex-col gap-1 text-sm text-slate-600">
+                      <span>Тип вопроса</span>
+                      <select
+                        className="input"
+                        name="type"
+                        defaultValue={question.type}
+                        onChange={(event) => {
+                          setQuestionTypes((current) => ({
+                            ...current,
+                            [`edit-${question.id}`]: event.target.value,
+                          }));
+                          clearScope(`question-edit-${question.id}`);
+                        }}
+                      >
+                        <option value="SINGLE_CHOICE">Один вариант</option>
+                        <option value="MULTIPLE_CHOICE">
+                          Несколько вариантов
+                        </option>
+                        <option value="TEXT">Текстовый ответ</option>
+                      </select>
+                      <p className="field-error" />
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm text-slate-600">
+                      <span>Сложность (1-5)</span>
+                      <input
+                        className="input"
+                        name="difficulty"
+                        type="number"
+                        min="1"
+                        max="5"
+                        defaultValue={question.difficulty}
+                        aria-invalid={Boolean(
+                          fieldError(
+                            `question-edit-${question.id}`,
+                            "difficulty",
+                          ),
+                        )}
+                        onChange={() =>
+                          clearScopeFieldError(
+                            `question-edit-${question.id}`,
+                            "difficulty",
+                          )
+                        }
+                      />
+                      <p className="field-error">
+                        {fieldError(
+                          `question-edit-${question.id}`,
+                          "difficulty",
+                        )}
+                      </p>
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm text-slate-600">
+                      <span>Вес (0.1-5)</span>
+                      <input
+                        className="input"
+                        name="weight"
+                        type="number"
+                        min="0.1"
+                        max="5"
+                        step="0.1"
+                        defaultValue={question.weight}
+                        aria-invalid={Boolean(
+                          fieldError(`question-edit-${question.id}`, "weight"),
+                        )}
+                        onChange={() =>
+                          clearScopeFieldError(
+                            `question-edit-${question.id}`,
+                            "weight",
+                          )
+                        }
+                      />
+                      <p className="field-error">
+                        {fieldError(`question-edit-${question.id}`, "weight")}
+                      </p>
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm text-slate-600">
+                      <span>Время ответа, сек.</span>
+                      <input
+                        className="input"
+                        name="timeLimitSec"
+                        type="number"
+                        min="10"
+                        defaultValue={question.timeLimitSec}
+                        aria-invalid={Boolean(
+                          fieldError(
+                            `question-edit-${question.id}`,
+                            "timeLimitSec",
+                          ),
+                        )}
+                        onChange={() =>
+                          clearScopeFieldError(
+                            `question-edit-${question.id}`,
+                            "timeLimitSec",
+                          )
+                        }
+                      />
+                      <p className="field-error">
+                        {fieldError(
+                          `question-edit-${question.id}`,
+                          "timeLimitSec",
+                        )}
+                      </p>
+                    </label>
+                    {questionTypeKey(`edit-${question.id}`, question.type) !==
+                      "TEXT" && (
+                      <label className="flex flex-col gap-1 text-sm text-slate-600">
+                        <span>Номера правильных вариантов</span>
+                        <input
+                          className="input"
+                          name="correctIndexes"
+                          defaultValue={correctIndexes(question)}
+                          placeholder="1 или 1,3"
+                          aria-invalid={Boolean(
+                            fieldError(
+                              `question-edit-${question.id}`,
+                              "correctIndexes",
+                            ),
+                          )}
+                          onChange={() =>
+                            clearScopeFieldError(
+                              `question-edit-${question.id}`,
+                              "correctIndexes",
+                            )
+                          }
+                        />
+                        <p className="field-error">
+                          {fieldError(
+                            `question-edit-${question.id}`,
+                            "correctIndexes",
+                          )}
+                        </p>
+                      </label>
+                    )}
+                    {questionTypeKey(`edit-${question.id}`, question.type) ===
+                      "TEXT" && (
+                      <label className="flex flex-col gap-1 text-sm text-slate-600">
+                        <span>Ключевые слова</span>
+                        <input
+                          className="input"
+                          name="keywords"
+                          defaultValue={questionKeywords(question)}
+                          placeholder="Через запятую"
+                        />
+                        <p className="field-error" />
+                      </label>
+                    )}
+                    <label className="flex flex-col gap-1 text-sm text-slate-600">
+                      <span>Статус вопроса</span>
+                      <span className="flex h-10 items-center gap-2">
+                        <input
+                          name="isActive"
+                          type="checkbox"
+                          defaultChecked={question.isActive ?? true}
+                        />
+                        Активен
+                      </span>
+                      <p className="field-error" />
+                    </label>
+                    {questionTypeKey(`edit-${question.id}`, question.type) !==
+                      "TEXT" && (
+                      <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-3">
+                        <span>Варианты ответа (по одному в строке)</span>
+                        <textarea
+                          className="input"
+                          name="options"
+                          defaultValue={question.options
+                            .map((option) => option.text)
+                            .join("\n")}
+                          placeholder="Например: хороший&#10;плохой"
+                          aria-invalid={Boolean(
+                            fieldError(
+                              `question-edit-${question.id}`,
+                              "options",
+                            ),
+                          )}
+                          onChange={() =>
+                            clearScopeFieldError(
+                              `question-edit-${question.id}`,
+                              "options",
+                            )
+                          }
+                        />
+                        <p className="field-error">
+                          {fieldError(
+                            `question-edit-${question.id}`,
+                            "options",
+                          )}
+                        </p>
+                      </label>
+                    )}
+                    {questionTypeKey(`edit-${question.id}`, question.type) ===
+                      "TEXT" && (
+                      <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-3">
+                        <span>Эталонный ответ</span>
+                        <textarea
+                          className="input"
+                          name="referenceAnswer"
+                          defaultValue={question.referenceAnswer ?? ""}
+                          aria-invalid={Boolean(
+                            fieldError(
+                              `question-edit-${question.id}`,
+                              "referenceAnswer",
+                            ),
+                          )}
+                          onChange={() =>
+                            clearScopeFieldError(
+                              `question-edit-${question.id}`,
+                              "referenceAnswer",
+                            )
+                          }
+                        />
+                        <p className="field-error">
+                          {fieldError(
+                            `question-edit-${question.id}`,
+                            "referenceAnswer",
+                          )}
+                        </p>
+                      </label>
+                    )}
                     <div className="flex gap-2 md:col-span-3">
                       <button
                         className="btn"
@@ -707,9 +1079,6 @@ export function TestEditor({
                           {labelValue(question.type)} · сложность{" "}
                           {question.difficulty} · вес {question.weight} ·{" "}
                           {question.timeLimitSec} сек.
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          ID вопроса: <code>{question.id}</code>
                         </p>
                       </div>
                       {canEdit && (
@@ -765,85 +1134,239 @@ export function TestEditor({
           </div>
 
           {canEdit && (
-            <form
-              onSubmit={(event) => createQuestion(event, topic.id)}
-              className="mt-4 grid items-end gap-3 border-t pt-4 md:grid-cols-3"
-            >
-              <textarea
-                className="input md:col-span-3"
-                name="text"
-                placeholder="Текст вопроса"
-                required
-              />
-              <select
-                className="input"
-                name="type"
-                defaultValue="SINGLE_CHOICE"
+            <div className="mt-4 border-t pt-4">
+              <h3 className="mb-3 font-semibold">Форма создания вопроса</h3>
+              <form
+                onSubmit={(event) => createQuestion(event, topic.id)}
+                noValidate
+                className="grid items-end gap-3 md:grid-cols-3"
               >
-                <option value="SINGLE_CHOICE">Один вариант</option>
-                <option value="MULTIPLE_CHOICE">Несколько вариантов</option>
-                <option value="TEXT">Текстовый ответ</option>
-              </select>
-              <input
-                className="input"
-                name="difficulty"
-                type="number"
-                min="1"
-                max="5"
-                defaultValue="3"
-                placeholder="Сложность"
-              />
-              <input
-                className="input"
-                name="weight"
-                type="number"
-                min="0.1"
-                step="0.1"
-                defaultValue="1"
-                placeholder="Вес"
-              />
-              <input
-                className="input"
-                name="timeLimitSec"
-                type="number"
-                min="10"
-                defaultValue="60"
-                placeholder="Время, сек."
-              />
-              <input
-                className="input"
-                name="correctIndexes"
-                defaultValue="0"
-                placeholder="Правильные варианты: 0 или 0,2"
-              />
-              <input
-                className="input"
-                name="keywords"
-                placeholder="Ключевые слова для TEXT через запятую"
-              />
-              <textarea
-                className="input md:col-span-3"
-                name="options"
-                placeholder="Варианты ответа, каждый с новой строки"
-              />
-              <textarea
-                className="input md:col-span-3"
-                name="referenceAnswer"
-                placeholder="Эталонный ответ"
-              />
-              <button
-                className="btn"
-                disabled={creatingQuestion === topic.id}
-                type="submit"
-              >
-                {creatingQuestion === topic.id ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
+                <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-3">
+                  <span>Текст вопроса</span>
+                  <textarea
+                    className="input"
+                    name="text"
+                    placeholder="Сформулируйте вопрос"
+                    aria-invalid={Boolean(
+                      fieldError(`question-create-${topic.id}`, "text"),
+                    )}
+                    onChange={() =>
+                      clearScopeFieldError(
+                        `question-create-${topic.id}`,
+                        "text",
+                      )
+                    }
+                  />
+                  <p className="field-error">
+                    {fieldError(`question-create-${topic.id}`, "text")}
+                  </p>
+                </label>
+                <label className="flex flex-col gap-1 text-sm text-slate-600">
+                  <span>Тип вопроса</span>
+                  <select
+                    className="input"
+                    name="type"
+                    defaultValue="SINGLE_CHOICE"
+                    onChange={(event) => {
+                      setQuestionTypes((current) => ({
+                        ...current,
+                        [`create-${topic.id}`]: event.target.value,
+                      }));
+                      clearScope(`question-create-${topic.id}`);
+                    }}
+                  >
+                    <option value="SINGLE_CHOICE">Один вариант</option>
+                    <option value="MULTIPLE_CHOICE">Несколько вариантов</option>
+                    <option value="TEXT">Текстовый ответ</option>
+                  </select>
+                  <p className="field-error" />
+                </label>
+                <label className="flex flex-col gap-1 text-sm text-slate-600">
+                  <span>Сложность (1-5)</span>
+                  <input
+                    className="input"
+                    name="difficulty"
+                    type="number"
+                    min="1"
+                    max="5"
+                    placeholder="1-5"
+                    aria-invalid={Boolean(
+                      fieldError(`question-create-${topic.id}`, "difficulty"),
+                    )}
+                    onChange={() =>
+                      clearScopeFieldError(
+                        `question-create-${topic.id}`,
+                        "difficulty",
+                      )
+                    }
+                  />
+                  <p className="field-error">
+                    {fieldError(`question-create-${topic.id}`, "difficulty")}
+                  </p>
+                </label>
+                <label className="flex flex-col gap-1 text-sm text-slate-600">
+                  <span>Вес (0.1-5)</span>
+                  <input
+                    className="input"
+                    name="weight"
+                    type="number"
+                    min="0.1"
+                    max="5"
+                    step="0.1"
+                    placeholder="0.1-5"
+                    aria-invalid={Boolean(
+                      fieldError(`question-create-${topic.id}`, "weight"),
+                    )}
+                    onChange={() =>
+                      clearScopeFieldError(
+                        `question-create-${topic.id}`,
+                        "weight",
+                      )
+                    }
+                  />
+                  <p className="field-error">
+                    {fieldError(`question-create-${topic.id}`, "weight")}
+                  </p>
+                </label>
+                <label className="flex flex-col gap-1 text-sm text-slate-600">
+                  <span>Время ответа, сек. (от 10)</span>
+                  <input
+                    className="input"
+                    name="timeLimitSec"
+                    type="number"
+                    min="10"
+                    placeholder="например, 60"
+                    aria-invalid={Boolean(
+                      fieldError(
+                        `question-create-${topic.id}`,
+                        "timeLimitSec",
+                      ),
+                    )}
+                    onChange={() =>
+                      clearScopeFieldError(
+                        `question-create-${topic.id}`,
+                        "timeLimitSec",
+                      )
+                    }
+                  />
+                  <p className="field-error">
+                    {fieldError(
+                      `question-create-${topic.id}`,
+                      "timeLimitSec",
+                    )}
+                  </p>
+                </label>
+                {questionTypeKey(`create-${topic.id}`, "SINGLE_CHOICE") !==
+                  "TEXT" && (
+                  <>
+                    <label className="flex flex-col gap-1 text-sm text-slate-600">
+                      <span>Номера правильных вариантов</span>
+                      <input
+                        className="input"
+                        name="correctIndexes"
+                        placeholder="1 или 1,3"
+                        aria-invalid={Boolean(
+                          fieldError(
+                            `question-create-${topic.id}`,
+                            "correctIndexes",
+                          ),
+                        )}
+                        onChange={() =>
+                          clearScopeFieldError(
+                            `question-create-${topic.id}`,
+                            "correctIndexes",
+                          )
+                        }
+                      />
+                      <p className="field-error">
+                        {fieldError(
+                          `question-create-${topic.id}`,
+                          "correctIndexes",
+                        )}
+                      </p>
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-3">
+                      <span>Варианты ответа (по одному в строке)</span>
+                      <textarea
+                        className="input"
+                        name="options"
+                        placeholder="хороший&#10;плохой"
+                        aria-invalid={Boolean(
+                          fieldError(
+                            `question-create-${topic.id}`,
+                            "options",
+                          ),
+                        )}
+                        onChange={() =>
+                          clearScopeFieldError(
+                            `question-create-${topic.id}`,
+                            "options",
+                          )
+                        }
+                      />
+                      <p className="field-error">
+                        {fieldError(
+                          `question-create-${topic.id}`,
+                          "options",
+                        )}
+                      </p>
+                    </label>
+                  </>
                 )}
-                Добавить вопрос
-              </button>
-            </form>
+                {questionTypeKey(`create-${topic.id}`, "SINGLE_CHOICE") ===
+                  "TEXT" && (
+                  <>
+                    <label className="flex flex-col gap-1 text-sm text-slate-600">
+                      <span>Ключевые слова через запятую</span>
+                      <input
+                        className="input"
+                        name="keywords"
+                        placeholder="ключ1, ключ2"
+                      />
+                      <p className="field-error" />
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-3">
+                      <span>Эталонный ответ</span>
+                      <textarea
+                        className="input"
+                        name="referenceAnswer"
+                        placeholder="Ожидаемый текст ответа"
+                        aria-invalid={Boolean(
+                          fieldError(
+                            `question-create-${topic.id}`,
+                            "referenceAnswer",
+                          ),
+                        )}
+                        onChange={() =>
+                          clearScopeFieldError(
+                            `question-create-${topic.id}`,
+                            "referenceAnswer",
+                          )
+                        }
+                      />
+                      <p className="field-error">
+                        {fieldError(
+                          `question-create-${topic.id}`,
+                          "referenceAnswer",
+                        )}
+                      </p>
+                    </label>
+                  </>
+                )}
+                <button
+                  className="btn mb-5 self-end"
+                  disabled={creatingQuestion === topic.id}
+                  type="submit"
+                >
+                  {creatingQuestion === topic.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Добавить вопрос
+                </button>
+              </form>
+            </div>
           )}
         </section>
       ))}

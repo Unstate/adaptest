@@ -19,12 +19,17 @@ function apiErrorMessage(status: number, result: any, fallback: string) {
   return result?.detail ?? result?.error ?? fallback;
 }
 
-export default function SessionsClient() {
+export default function SessionsClient({
+  canWrite = true,
+}: {
+  canWrite?: boolean;
+}) {
   const [items, setItems] = useState<any[]>([]);
   const [candidates, setCandidates] = useState<any[]>([]);
   const [vacancies, setVacancies] = useState<any[]>([]);
   const [tests, setTests] = useState<any[]>([]);
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [status, setStatus] = useState("");
   const [testId, setTestId] = useState("");
   const [vacancyId, setVacancyId] = useState("");
@@ -35,6 +40,7 @@ export default function SessionsClient() {
   const [creating, setCreating] = useState(false);
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const defaultExpiresAt = datetimeLocalValue(
     new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
   );
@@ -109,6 +115,7 @@ export default function SessionsClient() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setQ(params.get("q") || "");
+    setDebouncedQ(params.get("q") || "");
     setStatus(params.get("status") || "");
     setTestId(params.get("testId") || "");
     setVacancyId(params.get("vacancyId") || "");
@@ -137,13 +144,28 @@ export default function SessionsClient() {
     if (ready) load();
   }, [page, ready]);
 
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedQ(q);
+      setPage(1);
+      load(1, q);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCreating(true);
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form).entries());
+    const nextErrors = validateSessionForm(data);
+    setErrors(nextErrors);
 
     try {
+      if (Object.keys(nextErrors).length > 0) {
+        throw new Error("Проверьте поля формы");
+      }
       const response = await fetch("/api/sessions", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -162,6 +184,7 @@ export default function SessionsClient() {
         message: `Сессия создана. Ссылка скопирована: ${url}`,
       });
       form.reset();
+      setErrors({});
       await load();
     } catch (error) {
       setToast({
@@ -172,6 +195,38 @@ export default function SessionsClient() {
     } finally {
       setCreating(false);
     }
+  }
+
+  function validateSessionForm(data: Record<string, FormDataEntryValue>) {
+    const labels: Record<string, string> = {
+      candidateId: "Кандидат",
+      vacancyId: "Вакансия",
+      testId: "Тест",
+      expiresAt: "Срок действия ссылки",
+    };
+    const nextErrors: Record<string, string> = {};
+    for (const [name, label] of Object.entries(labels)) {
+      if (!String(data[name] ?? "").trim()) {
+        nextErrors[name] = `${label}: заполните поле`;
+      }
+    }
+    const expiresAt = new Date(String(data.expiresAt ?? ""));
+    if (
+      !nextErrors.expiresAt &&
+      (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date())
+    ) {
+      nextErrors.expiresAt = "Срок действия ссылки: выберите будущую дату";
+    }
+    return nextErrors;
+  }
+
+  function clearFieldError(name: string) {
+    setErrors((current) => {
+      if (!current[name]) return current;
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
   }
 
   async function copyText(value: string, message: string) {
@@ -193,6 +248,13 @@ export default function SessionsClient() {
     setHasSuspicious("");
     setPage(1);
     load(1, "", "", "", "", "");
+  }
+
+  function clearSearch() {
+    setQ("");
+    setDebouncedQ("");
+    setPage(1);
+    load(1, "");
   }
 
   return (
@@ -220,10 +282,21 @@ export default function SessionsClient() {
             )}
             Найти
           </button>
+          <button
+            className="btn secondary"
+            disabled={loading || (!q && !debouncedQ)}
+            onClick={clearSearch}
+            type="button"
+          >
+            <X className="h-4 w-4" />
+            Очистить
+          </button>
         </div>
       </div>
 
-      <div className="card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="card p-4">
+        <h2 className="mb-3 font-semibold">Фильтры</h2>
+        <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
           <span>Статус</span>
           <select
@@ -303,12 +376,17 @@ export default function SessionsClient() {
             Сбросить фильтры
           </button>
         </div>
-      </div>
+        </div>
+      </section>
 
-      <form
-        onSubmit={submit}
-        className="card grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1fr)_auto]"
-      >
+      {canWrite ? (
+        <section className="card p-4">
+          <h2 className="mb-3 font-semibold">Форма создания</h2>
+        <form
+          onSubmit={submit}
+          noValidate
+          className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1fr)_auto]"
+        >
         <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
           <span>Кандидат</span>
           <select
@@ -316,7 +394,8 @@ export default function SessionsClient() {
             name="candidateId"
             defaultValue=""
             disabled={creating}
-            required
+            aria-invalid={Boolean(errors.candidateId)}
+            onChange={() => clearFieldError("candidateId")}
           >
             <option value="" disabled>
               Выберите кандидата
@@ -327,6 +406,7 @@ export default function SessionsClient() {
               </option>
             ))}
           </select>
+          <p className="field-error">{errors.candidateId}</p>
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
           <span>Вакансия</span>
@@ -335,7 +415,8 @@ export default function SessionsClient() {
             name="vacancyId"
             defaultValue=""
             disabled={creating}
-            required
+            aria-invalid={Boolean(errors.vacancyId)}
+            onChange={() => clearFieldError("vacancyId")}
           >
             <option value="" disabled>
               Выберите вакансию
@@ -346,6 +427,7 @@ export default function SessionsClient() {
               </option>
             ))}
           </select>
+          <p className="field-error">{errors.vacancyId}</p>
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
           <span>Тест</span>
@@ -354,7 +436,8 @@ export default function SessionsClient() {
             name="testId"
             defaultValue=""
             disabled={creating}
-            required
+            aria-invalid={Boolean(errors.testId)}
+            onChange={() => clearFieldError("testId")}
           >
             <option value="" disabled>
               Выберите тест
@@ -365,6 +448,7 @@ export default function SessionsClient() {
               </option>
             ))}
           </select>
+          <p className="field-error">{errors.testId}</p>
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-sm text-slate-600">
           <span>Срок действия ссылки</span>
@@ -375,11 +459,13 @@ export default function SessionsClient() {
             step="60"
             defaultValue={defaultExpiresAt}
             disabled={creating}
-            required
+            aria-invalid={Boolean(errors.expiresAt)}
+            onChange={() => clearFieldError("expiresAt")}
           />
+          <p className="field-error">{errors.expiresAt}</p>
         </label>
         <button
-          className="btn h-10 whitespace-nowrap"
+          className="btn mb-5 h-10 self-end whitespace-nowrap"
           disabled={creating}
           type="submit"
         >
@@ -390,13 +476,19 @@ export default function SessionsClient() {
           )}
           Создать сессию
         </button>
-      </form>
+        </form>
+        </section>
+      ) : (
+        <div className="card p-4 text-sm text-slate-600">
+          Функционал не доступен для данной роли. Доступен для ролей: ADMIN,
+          RESOURCE_MANAGER, RESOURCE_ADMIN.
+        </div>
+      )}
 
       <div className="card overflow-auto">
         <table className="table">
           <thead>
             <tr>
-              <th>ID</th>
               <th>Кандидат</th>
               <th>Вакансия</th>
               <th>Тест</th>
@@ -407,16 +499,10 @@ export default function SessionsClient() {
           </thead>
           <tbody>
             {items.map((session) => (
-              <tr key={session.id}>
-                <td>
-                  <button
-                    className="rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-700 transition hover:bg-blue-100 hover:text-blue-800"
-                    onClick={() => copyText(session.id, "ID сессии скопирован")}
-                    type="button"
-                  >
-                    {session.id.slice(0, 8)}...
-                  </button>
-                </td>
+              <tr
+                className={session.status === "EXPIRED" ? "bg-red-50 text-red-900" : undefined}
+                key={session.id}
+              >
                 <td>{session.candidate.fullName}</td>
                 <td>{session.vacancy.title}</td>
                 <td>{session.test.title}</td>

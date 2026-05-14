@@ -57,18 +57,13 @@ export default async function VacancyPage({
           <p className="text-sm text-slate-700">
             {vacancy.requirements || "Требования не заполнены"}
           </p>
-          <p className="text-sm text-slate-500">
-            ID вакансии: <code>{vacancy.id}</code>
-          </p>
-          <p className="text-sm text-slate-500">
-            ID компании: <code>{vacancy.companyId}</code>
-          </p>
         </section>
 
         <EntityEditForm
           title="Редактировать вакансию"
           endpoint={`/api/vacancies/${vacancy.id}`}
           canWrite={canWrite}
+          writeRolesLabel="ADMIN, RESOURCE_MANAGER, RESOURCE_ADMIN"
           initialValues={{
             companyId: vacancy.companyId,
             title: vacancy.title,
@@ -85,6 +80,7 @@ export default async function VacancyPage({
                 endpoint: "/api/companies",
                 labelPath: "name",
                 placeholder: "Выберите компанию",
+                currentLabel: vacancy.company.name,
               },
             },
             { name: "title", label: "Название" },

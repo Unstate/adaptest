@@ -14,6 +14,7 @@ export default async function Page() {
         endpoint="/api/tests"
         detailBase="/tests"
         canWrite={canWrite}
+        writeRolesLabel="ADMIN, EXPERT"
         columns={[
           { key: "title", label: "Название" },
           { key: "specialization", label: "Специализация" },

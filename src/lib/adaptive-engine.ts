@@ -56,7 +56,7 @@ export function chooseNextQuestion(input: {
     input.answers.length === 0 ? [2, 3] : targetDifficulties(mastery);
   const candidates = topic.questions.filter(
     (q) => q.isActive && !asked.has(q.id),
-  );
+  ).sort((a, b) => a.difficulty - b.difficulty || a.createdAt.getTime() - b.createdAt.getTime());
   const exact = candidates.find((q) => targets.includes(q.difficulty));
   if (exact) return exact;
   return (

@@ -1,13 +1,19 @@
 import { EntityPage } from "@/components/domain/entity-page";
 import { AppShell } from "@/components/layout/app-shell";
+import { readUser } from "@/lib/auth";
+import { hasRole, permissions } from "@/lib/rbac";
 
-export default function Page() {
+export default async function Page() {
+  const user = await readUser();
+  const canWrite = hasRole(user?.role, permissions.vacanciesWrite);
   return (
     <AppShell>
       <EntityPage
         title="Вакансии"
         endpoint="/api/vacancies"
         detailBase="/vacancies"
+        canWrite={canWrite}
+        writeRolesLabel="ADMIN, RESOURCE_MANAGER, RESOURCE_ADMIN"
         columns={[
           { key: "title", label: "Название" },
           { key: "specialization", label: "Специализация" },

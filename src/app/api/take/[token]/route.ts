@@ -25,7 +25,16 @@ export async function GET(
       message: "Тестовая сессия завершена. Повторное прохождение недоступно",
     });
   }
-  if (s.expiresAt < new Date())
+  if (s.status === "CANCELLED")
+    return Response.json({ error: "Тест не пройден: вкладка была закрыта" }, { status: 409 });
+  if (s.expiresAt < new Date()) {
+    if (!["COMPLETED", "EXPIRED", "CANCELLED"].includes(s.status)) {
+      await prisma.testSession.update({
+        where: { id: s.id },
+        data: { status: "EXPIRED" },
+      });
+    }
     return Response.json({ error: "Ссылка просрочена" }, { status: 410 });
+  }
   return Response.json(s);
 }

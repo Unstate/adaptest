@@ -1,5 +1,6 @@
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
+import { formatRussianPhone, isRussianPhone } from "@/lib/phone";
 export type ImportRow = {
   company_name: string;
   vacancy_title: string;
@@ -25,6 +26,7 @@ export async function parseImportFile(file: File) {
   });
   return parsed.data;
 }
+
 export function validateRow(row: ImportRow, index: number) {
   const missing = [
     "company_name",
@@ -33,8 +35,18 @@ export function validateRow(row: ImportRow, index: number) {
     "level",
     "candidate_full_name",
     "candidate_email",
+    "candidate_phone",
   ].filter((k) => !String(row[k as keyof ImportRow] || "").trim());
-  return missing.length
-    ? { index, ok: false, error: `Missing: ${missing.join(", ")}` }
-    : { index, ok: true };
+  if (missing.length) {
+    return { index, ok: false, error: `Missing: ${missing.join(", ")}` };
+  }
+  row.candidate_phone = formatRussianPhone(row.candidate_phone);
+  if (!isRussianPhone(row.candidate_phone)) {
+    return {
+      index,
+      ok: false,
+      error: "Invalid phone format. Use +7 910 692 56 70",
+    };
+  }
+  return { index, ok: true };
 }

@@ -10,5 +10,5 @@ export const DELETE = deleteRoute(
   "company",
   "Company",
   permissions.companiesWrite,
-  { isArchived: true },
+  null,
 );

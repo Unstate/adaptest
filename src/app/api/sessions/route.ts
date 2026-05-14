@@ -6,6 +6,13 @@ import { permissions } from "@/lib/rbac";
 export async function GET(req: NextRequest) {
   try {
     await requireUser();
+    await prisma.testSession.updateMany({
+      where: {
+        expiresAt: { lt: new Date() },
+        status: { in: ["CREATED", "IN_PROGRESS"] },
+      },
+      data: { status: "EXPIRED" },
+    });
     const q = req.nextUrl.searchParams.get("q") || "";
     const page = Math.max(1, Number(req.nextUrl.searchParams.get("page") || 1));
     const pageSize = Math.min(
@@ -68,10 +75,10 @@ export async function POST(req: NextRequest) {
       );
     }
     const expiresAt = new Date(expiresAtRaw || Date.now() + 7 * 86400000);
-    if (Number.isNaN(expiresAt.getTime())) {
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) {
       throw Object.assign(
         new Error(
-          "Некорректный срок действия ссылки. Выберите дату и время в календаре.",
+          "Некорректный срок действия ссылки. Выберите будущую дату и время.",
         ),
         { status: 400 },
       );

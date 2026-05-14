@@ -32,6 +32,7 @@ export async function PATCH(
     const data = await req.json();
     const options = Array.isArray(data.options) ? data.options : null;
     delete data.options;
+    data.weight = Math.min(5, Math.max(0.1, Number(data.weight) || 1));
 
     const question = await prisma.$transaction(async (tx) => {
       const updated = await tx.question.update({

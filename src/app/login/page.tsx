@@ -7,6 +7,7 @@ import { Loader2, LogIn } from "lucide-react";
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -14,8 +15,19 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
     const formData = new FormData(event.currentTarget);
+    const nextErrors: Record<string, string> = {};
+    if (!String(formData.get("email") ?? "").trim()) {
+      nextErrors.email = "Email: заполните поле";
+    }
+    if (!String(formData.get("password") ?? "").trim()) {
+      nextErrors.password = "Пароль: заполните поле";
+    }
+    setFieldErrors(nextErrors);
 
     try {
+      if (Object.keys(nextErrors).length > 0) {
+        throw new Error("Проверьте поля формы");
+      }
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -37,7 +49,11 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6">
+      <form
+        onSubmit={submit}
+        noValidate
+        className="card w-full max-w-sm space-y-4 p-6"
+      >
         <h1 className="text-xl font-semibold">Вход в АдапТест</h1>
         <input
           className="input"
@@ -45,7 +61,12 @@ export default function LoginPage() {
           placeholder="Email"
           defaultValue="manager@adaptest.local"
           disabled={loading}
+          aria-invalid={Boolean(fieldErrors.email)}
+          onChange={() =>
+            setFieldErrors((current) => ({ ...current, email: "" }))
+          }
         />
+        <p className="field-error">{fieldErrors.email}</p>
         <input
           className="input"
           name="password"
@@ -53,7 +74,12 @@ export default function LoginPage() {
           placeholder="Пароль"
           defaultValue="password123"
           disabled={loading}
+          aria-invalid={Boolean(fieldErrors.password)}
+          onChange={() =>
+            setFieldErrors((current) => ({ ...current, password: "" }))
+          }
         />
+        <p className="field-error">{fieldErrors.password}</p>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button className="btn w-full" disabled={loading} type="submit">
           {loading ? (

@@ -1,13 +1,18 @@
 import { EntityPage } from "@/components/domain/entity-page";
 import { AppShell } from "@/components/layout/app-shell";
+import { readUser } from "@/lib/auth";
 
-export default function Page() {
+export default async function Page() {
+  const user = await readUser();
+  const canWrite = user?.role === "ADMIN";
   return (
     <AppShell>
       <EntityPage
         title="Пользователи"
         endpoint="/api/users"
         detailBase="/users"
+        canWrite={canWrite}
+        writeRolesLabel="ADMIN"
         columns={[
           { key: "fullName", label: "ФИО" },
           { key: "email", label: "Email" },

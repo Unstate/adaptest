@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "./db";
 import { authError, requireUser } from "./auth";
 import { idParam } from "./api";
+import { deleteEntity } from "./delete-entity";
 const db = prisma as any;
 
 function cleanWriteData(data: Record<string, unknown>): Record<string, any> {
@@ -142,7 +143,7 @@ export function deleteRoute(
       const id = await idParam(ctx);
       const item = soft
         ? await db[model].update({ where: { id }, data: soft })
-        : await db[model].delete({ where: { id } });
+        : await deleteEntity(model, id);
       await prisma.auditLog.create({
         data: {
           userId: user.id,

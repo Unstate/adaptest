@@ -48,6 +48,7 @@ export const suspiciousEventLabel: Record<string, string> = {
   PASTE_ATTEMPT: "Попытка вставки",
   TIME_EXCEEDED: "Превышение времени ответа",
   TAB_CLOSE_ATTEMPT: "Попытка закрытия вкладки",
+  TEST_CLOSED: "Закрыл тест",
   REUSE_TOKEN_ATTEMPT: "Повторное использование ссылки",
 };
 
@@ -58,7 +59,6 @@ export const questionTypeLabel: Record<string, string> = {
 };
 
 export const fieldLabel: Record<string, string> = {
-  id: "ID",
   fullName: "ФИО",
   email: "Email",
   phone: "Телефон",

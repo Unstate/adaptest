@@ -46,6 +46,7 @@ export default async function Page({
           title="Редактировать кандидата"
           endpoint={`/api/candidates/${candidate.id}`}
           canWrite={canWrite}
+          writeRolesLabel="ADMIN, RESOURCE_MANAGER, JUNIOR_MANAGER, RESOURCE_ADMIN"
           initialValues={{
             fullName: candidate.fullName,
             email: candidate.email,
@@ -60,7 +61,7 @@ export default async function Page({
           fields={[
             { name: "fullName", label: "ФИО" },
             { name: "email", label: "Email", type: "email" },
-            { name: "phone", label: "Телефон", type: "tel", required: false },
+            { name: "phone", label: "Телефон", type: "tel" },
             { name: "specialization", label: "Специализация" },
             {
               name: "desiredLevel",
@@ -88,6 +89,7 @@ export default async function Page({
                 endpoint: "/api/vacancies",
                 labelPath: "title",
                 placeholder: "Без вакансии",
+                currentLabel: candidate.vacancy?.title,
               },
             },
             {

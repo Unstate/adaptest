@@ -17,5 +17,11 @@ export async function POST(
     userAgent: req.headers.get("user-agent"),
     ipAddress: req.headers.get("x-forwarded-for"),
   });
+  if (p.type === "TEST_CLOSED" && s.status !== "COMPLETED") {
+    await prisma.testSession.update({
+      where: { id: s.id },
+      data: { status: "CANCELLED" },
+    });
+  }
   return Response.json(event);
 }

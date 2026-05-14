@@ -84,6 +84,15 @@ body {
   box-shadow: 0 0 0 3px rgb(37 99 235 / 0.12);
 }
 
+.input[aria-invalid="true"] {
+  border-color: #dc2626;
+}
+
+.input[aria-invalid="true"]:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgb(220 38 38 / 0.12);
+}
+
 .input:disabled {
   cursor: not-allowed;
   background: #f8fafc;
@@ -128,6 +137,13 @@ body {
 .label {
   font-size: 0.8rem;
   color: #475569;
+}
+
+.field-error {
+  min-height: 1rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: #dc2626;
 }
 
 .badge {

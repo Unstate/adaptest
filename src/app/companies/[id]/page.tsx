@@ -49,15 +49,13 @@ export default async function CompanyPage({
           <p>ИНН: {company.inn || "-"}</p>
           <p>Телефон: {company.phone || "-"}</p>
           <p>Комментарий: {company.comment || "-"}</p>
-          <p>
-            ID компании: <code>{company.id}</code>
-          </p>
         </section>
 
         <EntityEditForm
           title="Редактировать компанию"
           endpoint={`/api/companies/${company.id}`}
           canWrite={canWrite}
+          writeRolesLabel="ADMIN, RESOURCE_ADMIN"
           initialValues={{
             name: company.name,
             inn: company.inn,
@@ -69,20 +67,13 @@ export default async function CompanyPage({
           }}
           fields={[
             { name: "name", label: "Название" },
-            { name: "inn", label: "ИНН", required: false },
+            { name: "inn", label: "ИНН" },
             {
               name: "contactPerson",
               label: "Контактное лицо",
-              required: false,
             },
-            { name: "email", label: "Email", type: "email", required: false },
-            { name: "phone", label: "Телефон", type: "tel", required: false },
-            {
-              name: "isArchived",
-              label: "В архиве",
-              type: "checkbox",
-              required: false,
-            },
+            { name: "email", label: "Email", type: "email" },
+            { name: "phone", label: "Телефон", type: "tel" },
             {
               name: "comment",
               label: "Комментарий",

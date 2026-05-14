@@ -22,7 +22,13 @@ export default async function UserCard({
           title="Редактирование пользователя"
           endpoint={`/api/users/${id}`}
           canWrite={user?.role === "ADMIN"}
-          initialValues={{ ...item, password: "" }}
+          initialValues={{
+            fullName: item.fullName,
+            email: item.email,
+            role: item.role,
+            isActive: item.isActive,
+            password: "",
+          }}
           fields={[
             { name: "fullName", label: "ФИО" },
             { name: "email", label: "Email", type: "email" },

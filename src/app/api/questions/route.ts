@@ -12,6 +12,7 @@ export async function POST(req: NextRequest) {
     const data = await req.json();
     const options = Array.isArray(data.options) ? data.options : [];
     delete data.options;
+    data.weight = Math.min(5, Math.max(0.1, Number(data.weight) || 1));
 
     const question = await prisma.question.create({
       data: {
