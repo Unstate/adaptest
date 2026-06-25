@@ -1162,7 +1162,7 @@ export function TestEditor({
                           <label className="flex flex-col gap-1 text-sm text-slate-600">
                             <span>Ключевые понятия</span>
                             <textarea
-                              className="input min-h-24 font-mono text-xs"
+                              className="input min-h-60 font-mono text-xs"
                               name="rubricKeyConcepts"
                               defaultValue={rubricJson(question, "keyConcepts")}
                               placeholder={emptyRubricExamples.keyConcepts}
@@ -1177,7 +1177,7 @@ export function TestEditor({
                           <label className="flex flex-col gap-1 text-sm text-slate-600">
                             <span>Обязательные смысловые элементы</span>
                             <textarea
-                              className="input min-h-24 font-mono text-xs"
+                              className="input min-h-60 font-mono text-xs"
                               name="rubricRequiredElements"
                               defaultValue={rubricJson(
                                 question,
@@ -1195,7 +1195,7 @@ export function TestEditor({
                           <label className="flex flex-col gap-1 text-sm text-slate-600">
                             <span>Допустимые формулировки</span>
                             <textarea
-                              className="input min-h-24 font-mono text-xs"
+                              className="input min-h-60 font-mono text-xs"
                               name="rubricAcceptedPhrasings"
                               defaultValue={rubricJson(
                                 question,
@@ -1215,7 +1215,7 @@ export function TestEditor({
                           <label className="flex flex-col gap-1 text-sm text-slate-600">
                             <span>Типовые ошибки</span>
                             <textarea
-                              className="input min-h-24 font-mono text-xs"
+                              className="input min-h-60 font-mono text-xs"
                               name="rubricCommonErrors"
                               defaultValue={rubricJson(
                                 question,
@@ -1233,7 +1233,7 @@ export function TestEditor({
                           <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-2">
                             <span>Связи с уточняющими вопросами</span>
                             <textarea
-                              className="input min-h-24 font-mono text-xs"
+                              className="input min-h-60 font-mono text-xs"
                               name="rubricFollowupRules"
                               defaultValue={rubricJson(
                                 question,
@@ -1586,7 +1586,7 @@ export function TestEditor({
                         <label className="flex flex-col gap-1 text-sm text-slate-600">
                           <span>Ключевые понятия</span>
                           <textarea
-                            className="input min-h-24 font-mono text-xs"
+                            className="input min-h-60 font-mono text-xs"
                             name="rubricKeyConcepts"
                             placeholder={emptyRubricExamples.keyConcepts}
                           />
@@ -1600,7 +1600,7 @@ export function TestEditor({
                         <label className="flex flex-col gap-1 text-sm text-slate-600">
                           <span>Обязательные смысловые элементы</span>
                           <textarea
-                            className="input min-h-24 font-mono text-xs"
+                            className="input min-h-60 font-mono text-xs"
                             name="rubricRequiredElements"
                             placeholder={emptyRubricExamples.requiredElements}
                           />
@@ -1614,7 +1614,7 @@ export function TestEditor({
                         <label className="flex flex-col gap-1 text-sm text-slate-600">
                           <span>Допустимые формулировки</span>
                           <textarea
-                            className="input min-h-24 font-mono text-xs"
+                            className="input min-h-60 font-mono text-xs"
                             name="rubricAcceptedPhrasings"
                             placeholder={emptyRubricExamples.acceptedPhrasings}
                           />
@@ -1628,7 +1628,7 @@ export function TestEditor({
                         <label className="flex flex-col gap-1 text-sm text-slate-600">
                           <span>Типовые ошибки</span>
                           <textarea
-                            className="input min-h-24 font-mono text-xs"
+                            className="input min-h-60 font-mono text-xs"
                             name="rubricCommonErrors"
                             placeholder={emptyRubricExamples.commonErrors}
                           />
@@ -1642,7 +1642,7 @@ export function TestEditor({
                         <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-2">
                           <span>Связи с уточняющими вопросами</span>
                           <textarea
-                            className="input min-h-24 font-mono text-xs"
+                            className="input min-h-60 font-mono text-xs"
                             name="rubricFollowupRules"
                             placeholder={emptyRubricExamples.followupRules}
                           />

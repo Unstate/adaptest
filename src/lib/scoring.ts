@@ -51,15 +51,85 @@ function itemText(item: RubricItem) {
   return String(item.text ?? item.label ?? item.id ?? "").trim();
 }
 
+const stopWords = new Set([
+  "и",
+  "в",
+  "во",
+  "на",
+  "по",
+  "при",
+  "для",
+  "что",
+  "это",
+  "он",
+  "она",
+  "оно",
+  "они",
+  "быть",
+  "свойство",
+]);
+
 function normalized(value: string) {
   return value.toLowerCase().replace(/ё/g, "е");
 }
 
+function normalizedForMatch(value: string) {
+  return normalized(value)
+    .replace(/ё/g, "е")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function tokens(value: string) {
+  return normalizedForMatch(value)
+    .split(" ")
+    .map((token) => token.trim())
+    .filter((token) => token.length > 1 && !stopWords.has(token));
+}
+
+function wordStem(value: string) {
+  return value.replace(
+    /(ами|ями|ого|ему|ыми|ими|ый|ий|ой|ая|ое|ые|ие|ым|им|ом|ем|ам|ям|ах|ях|ов|ев|а|я|ы|и|у|ю|е|о)$/u,
+    "",
+  );
+}
+
+function tokenMatches(answerToken: string, termToken: string) {
+  if (answerToken === termToken) return true;
+
+  const answerStem = wordStem(answerToken);
+  const termStem = wordStem(termToken);
+
+  if (answerStem === termStem) return true;
+  if (answerStem.length >= 5 && termStem.length >= 5) {
+    return answerStem.includes(termStem) || termStem.includes(answerStem);
+  }
+
+  return false;
+}
+
+function hasTokenCoverage(answer: string, value: string) {
+  const answerTokens = tokens(answer);
+  const valueTokens = tokens(value);
+
+  if (valueTokens.length < 3) return false;
+
+  const matched = valueTokens.filter((valueToken) =>
+    answerTokens.some((answerToken) => tokenMatches(answerToken, valueToken)),
+  ).length;
+
+  return matched / valueTokens.length >= 0.7;
+}
+
 function includesAny(answer: string, values: string[]) {
-  const haystack = normalized(answer);
+  const haystack = normalizedForMatch(answer);
   return values.some((value) => {
-    const needle = normalized(String(value || "").trim());
-    return needle.length > 0 && haystack.includes(needle);
+    const needle = normalizedForMatch(String(value || "").trim());
+    return (
+      needle.length > 0 &&
+      (haystack.includes(needle) || hasTokenCoverage(answer, needle))
+    );
   });
 }
 

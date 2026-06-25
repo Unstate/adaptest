@@ -59,7 +59,7 @@ export default function LoginPage() {
           className="input"
           name="email"
           placeholder="Email"
-          defaultValue="manager@adaptest.local"
+          defaultValue=""
           disabled={loading}
           aria-invalid={Boolean(fieldErrors.email)}
           onChange={() =>
@@ -72,7 +72,7 @@ export default function LoginPage() {
           name="password"
           type="password"
           placeholder="Пароль"
-          defaultValue="password123"
+          defaultValue=""
           disabled={loading}
           aria-invalid={Boolean(fieldErrors.password)}
           onChange={() =>

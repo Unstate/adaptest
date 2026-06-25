@@ -132,6 +132,8 @@ export function chooseNextQuestion(input: {
     activeTopics.find((t) => t.isRequired && (counts.get(t.id) || 0) < 2) ??
     activeTopics[0];
   const topic = requiredUncovered;
+  const topicAnswerCount = counts.get(topic.id) || 0;
+  const coveringRequiredTopic = topic.isRequired && topicAnswerCount < 2;
   const last = input.answers.at(-1);
   const stored = input.topicResults.find(
     (r) => r.topicId === topic.id,
@@ -150,7 +152,9 @@ export function chooseNextQuestion(input: {
         a.difficulty - b.difficulty ||
         a.createdAt.getTime() - b.createdAt.getTime(),
     );
-  const exact = candidates.find((q) => targets.includes(q.difficulty));
+  const exact = coveringRequiredTopic
+    ? candidates[0]
+    : candidates.find((q) => targets.includes(q.difficulty));
   const question =
     exact ??
     candidates.sort(
@@ -162,7 +166,7 @@ export function chooseNextQuestion(input: {
   if (!question) return null;
 
   const reason =
-    topic.isRequired && (counts.get(topic.id) || 0) < 2
+    coveringRequiredTopic
       ? "Выбран вопрос для проверки обязательной темы"
       : last?.isCorrect && question.difficulty > last.question.difficulty
         ? "Выбран вопрос повышенной сложности после правильного ответа"
