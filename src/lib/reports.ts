@@ -44,6 +44,18 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+function jsonList(value: unknown): string {
+  if (!Array.isArray(value) || !value.length) return "-";
+  return value
+    .map((item) => {
+      if (typeof item === "string") return item;
+      const row = item as { text?: string; label?: string; id?: string };
+      return String(row.text ?? row.label ?? row.id ?? "");
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
 export async function buildSessionPdf(sessionId: string) {
   const session = await prisma.testSession.findUniqueOrThrow({
     where: { id: sessionId },
@@ -54,9 +66,16 @@ export async function buildSessionPdf(sessionId: string) {
       result: true,
       suspiciousEvents: { orderBy: { createdAt: "desc" } },
       answers: {
-        include: { question: { include: { topic: true, options: true } } },
+        include: {
+          diagnosticProfile: true,
+          question: { include: { topic: true, options: true } },
+        },
       },
       topicResults: { include: { topic: true } },
+      adaptiveChoices: {
+        include: { chosenQuestion: { include: { topic: true } } },
+        orderBy: { chosenAt: "asc" },
+      },
     },
   });
 
@@ -153,6 +172,20 @@ export async function buildSessionPdf(sessionId: string) {
       );
   });
 
+  section(doc, "История адаптивного выбора");
+  if (!session.adaptiveChoices.length) {
+    doc.fontSize(10).text("История выбора не зафиксирована.");
+  }
+  session.adaptiveChoices.forEach((choice, index) => {
+    doc
+      .fontSize(9)
+      .text(
+        `${index + 1}. ${choice.chosenQuestion.topic.title}: ${choice.reason}; вопрос: ${choice.chosenQuestion.text}${
+          choice.detectedGap ? `; пробел: ${choice.detectedGap}` : ""
+        }`,
+      );
+  });
+
   doc.addPage();
   section(doc, "Ответы кандидата");
   session.answers.forEach((answer, index) => {
@@ -186,6 +219,37 @@ export async function buildSessionPdf(sessionId: string) {
     doc.text(
       `Правильность: ${answer.isCorrect ? "верно" : "неверно"}; балл: ${answer.score}/${answer.maxScore}`,
     );
+    doc.moveDown(0.6);
+  });
+
+  section(doc, "Диагностический профиль открытых ответов");
+  const diagnosticAnswers = session.answers.filter(
+    (answer) => answer.diagnosticProfile,
+  );
+  if (!diagnosticAnswers.length) {
+    doc
+      .fontSize(10)
+      .text("Диагностические профили открытых ответов отсутствуют.");
+  }
+  diagnosticAnswers.forEach((answer, index) => {
+    const profile = answer.diagnosticProfile;
+    if (!profile) return;
+    doc
+      .fontSize(10)
+      .fillColor("#0f172a")
+      .text(`${index + 1}. ${answer.question.text}`);
+    row(doc, "Ответ", answer.answerText || "-");
+    row(doc, "Раскрытые понятия", jsonList(profile.revealedConcepts));
+    row(doc, "Нераскрытые элементы", jsonList(profile.missingElements));
+    row(doc, "Выявленные ошибки", jsonList(profile.detectedErrors));
+    row(doc, "Содержательные пробелы", jsonList(profile.detectedGaps));
+    row(doc, "Полнота", `${Math.round(profile.completenessScore * 100)}%`);
+    row(
+      doc,
+      "Экспертная проверка",
+      profile.needsExpertReview ? "требуется" : "не требуется",
+    );
+    row(doc, "Заключение", profile.summary);
     doc.moveDown(0.6);
   });
 

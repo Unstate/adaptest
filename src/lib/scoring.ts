@@ -3,11 +3,179 @@ import {
   type AnswerOption,
   type CandidateAnswer,
   type Question,
+  type QuestionRubric,
   type SuspiciousEvent,
   type Topic,
 } from "@prisma/client";
+
+type RubricItem = {
+  id?: string;
+  text?: string;
+  label?: string;
+  weight?: number;
+  synonyms?: string[];
+  phrasings?: string[];
+  severity?: string;
+};
+
+type FollowupRule = {
+  elementId?: string;
+  elementText?: string;
+  gap?: string;
+  gapText?: string;
+  errorId?: string;
+  errorText?: string;
+  followupQuestionId?: string;
+  questionId?: string;
+};
+
+export type AnswerDiagnostic = {
+  revealedConcepts: RubricItem[];
+  missingElements: RubricItem[];
+  detectedErrors: RubricItem[];
+  detectedGaps: string[];
+  completenessScore: number;
+  needsExpertReview: boolean;
+  summary: string;
+};
+
+function asArray(value: unknown): RubricItem[] {
+  return Array.isArray(value)
+    ? value.map((item) =>
+        typeof item === "string" ? { text: item } : (item as RubricItem),
+      )
+    : [];
+}
+
+function itemText(item: RubricItem) {
+  return String(item.text ?? item.label ?? item.id ?? "").trim();
+}
+
+function normalized(value: string) {
+  return value.toLowerCase().replace(/ё/g, "е");
+}
+
+function includesAny(answer: string, values: string[]) {
+  const haystack = normalized(answer);
+  return values.some((value) => {
+    const needle = normalized(String(value || "").trim());
+    return needle.length > 0 && haystack.includes(needle);
+  });
+}
+
+function termsFor(item: RubricItem) {
+  return [
+    itemText(item),
+    ...(Array.isArray(item.synonyms) ? item.synonyms : []),
+    ...(Array.isArray(item.phrasings) ? item.phrasings : []),
+  ].filter(Boolean);
+}
+
+export function analyzeOpenAnswerByRubric(
+  rubric: QuestionRubric,
+  answerText: string,
+): AnswerDiagnostic {
+  const text = answerText || "";
+  const keyConcepts = asArray(rubric.keyConcepts);
+  const requiredElements = asArray(rubric.requiredElements);
+  const acceptedPhrasings = asArray(rubric.acceptedPhrasings);
+  const commonErrors = asArray(rubric.commonErrors);
+
+  const revealedConcepts = keyConcepts.filter((item) =>
+    includesAny(text, termsFor(item)),
+  );
+  const phrasingMatches = acceptedPhrasings.filter((item) =>
+    includesAny(text, termsFor(item)),
+  );
+  const missingElements = requiredElements.filter(
+    (item) => !includesAny(text, termsFor(item)),
+  );
+  const detectedErrors = commonErrors.filter((item) =>
+    includesAny(text, termsFor(item)),
+  );
+
+  const conceptTotal = keyConcepts.reduce(
+    (sum, item) => sum + (Number(item.weight) || 1),
+    0,
+  );
+  const conceptScore = revealedConcepts.reduce(
+    (sum, item) => sum + (Number(item.weight) || 1),
+    0,
+  );
+  const requiredTotal = requiredElements.length || 1;
+  const requiredScore = requiredElements.length - missingElements.length;
+  const phrasingBonus = phrasingMatches.length > 0 ? 0.1 : 0;
+  const errorPenalty = Math.min(0.3, detectedErrors.length * 0.12);
+  const conceptPart = conceptTotal ? conceptScore / conceptTotal : 0;
+  const requiredPart = requiredScore / requiredTotal;
+  const completenessScore = Math.max(
+    0,
+    Math.min(
+      1,
+      conceptPart * 0.45 + requiredPart * 0.45 + phrasingBonus - errorPenalty,
+    ),
+  );
+  const detectedGaps = [
+    ...missingElements.map((item) => itemText(item)),
+    ...detectedErrors.map((item) => itemText(item)),
+  ].filter(Boolean);
+  const needsExpertReview =
+    rubric.requiresExpertReview ||
+    completenessScore < rubric.minCompleteness ||
+    detectedErrors.some((item) =>
+      ["critical", "high", "критическая", "высокая"].includes(
+        normalized(String(item.severity ?? "")),
+      ),
+    );
+
+  return {
+    revealedConcepts,
+    missingElements,
+    detectedErrors,
+    detectedGaps,
+    completenessScore,
+    needsExpertReview,
+    summary:
+      detectedGaps.length > 0
+        ? `Ответ раскрыт на ${Math.round(completenessScore * 100)}%. Требует уточнения: ${detectedGaps.join(", ")}.`
+        : `Ответ раскрыт на ${Math.round(completenessScore * 100)}%. Ключевые элементы выявлены.`,
+  };
+}
+
+export function fallbackKeywordDiagnostic(
+  question: Question,
+  answerText: string,
+): AnswerDiagnostic {
+  const keywords = Array.isArray(question.keywords)
+    ? question.keywords.map(String)
+    : [];
+  const revealedConcepts = keywords
+    .filter((keyword) => includesAny(answerText, [keyword]))
+    .map((keyword) => ({ text: keyword }));
+  const missingElements = keywords
+    .filter((keyword) => !includesAny(answerText, [keyword]))
+    .map((keyword) => ({ text: keyword }));
+  const completenessScore = keywords.length
+    ? revealedConcepts.length / keywords.length
+    : 0;
+  return {
+    revealedConcepts,
+    missingElements,
+    detectedErrors: [],
+    detectedGaps: missingElements.map((item) => itemText(item)),
+    completenessScore,
+    needsExpertReview: !keywords.length,
+    summary: keywords.length
+      ? `Проверка выполнена по ключевым словам: ${Math.round(completenessScore * 100)}%.`
+      : "Для вопроса не задана экспертная рубрика или ключевые слова, требуется экспертная проверка.",
+  };
+}
+
 export function evaluateAnswer(
-  question: Question & { options: AnswerOption[] },
+  question: Question & {
+    options: AnswerOption[];
+    rubric?: QuestionRubric | null;
+  },
   payload: { selectedOptionIds?: string[]; answerText?: string },
 ) {
   if (question.type === QuestionType.SINGLE_CHOICE) {
@@ -25,15 +193,15 @@ export function evaluateAnswer(
     const ok = a.length > 0 && a === b;
     return { isCorrect: ok, coefficient: ok ? 1 : 0, markedForReview: false };
   }
-  const keywords = Array.isArray(question.keywords)
-    ? question.keywords.map(String)
-    : [];
-  if (!keywords.length)
-    return { isCorrect: false, coefficient: 0, markedForReview: true };
-  const text = (payload.answerText || "").toLowerCase();
-  const found = keywords.filter((k) => text.includes(k.toLowerCase())).length;
-  const coefficient = found / keywords.length;
-  return { isCorrect: coefficient >= 0.7, coefficient, markedForReview: false };
+  const diagnostic = question.rubric
+    ? analyzeOpenAnswerByRubric(question.rubric, payload.answerText || "")
+    : fallbackKeywordDiagnostic(question, payload.answerText || "");
+  return {
+    isCorrect: diagnostic.completenessScore >= 0.7,
+    coefficient: diagnostic.completenessScore,
+    markedForReview: diagnostic.needsExpertReview,
+    diagnostic,
+  };
 }
 export function levelByPercent(percent: number) {
   if (percent < 40) return "Junior-";

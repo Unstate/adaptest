@@ -1,17 +1,38 @@
 import { NextRequest } from "next/server";
-import { listRoute } from "@/lib/crud";
-import { permissions } from "@/lib/rbac";
 import { authError, requireUser } from "@/lib/auth";
+import { listRoute } from "@/lib/crud";
 import { prisma } from "@/lib/db";
+import { permissions } from "@/lib/rbac";
 
-export const GET = listRoute("question", { topic: true, options: true });
+export const GET = listRoute("question", {
+  topic: true,
+  options: true,
+  rubric: true,
+});
+
+function rubricPayload(data: Record<string, unknown>) {
+  const rubric = data.rubric as Record<string, unknown> | undefined;
+  if (!rubric || data.type !== "TEXT") return undefined;
+  return {
+    keyConcepts: rubric.keyConcepts ?? [],
+    requiredElements: rubric.requiredElements ?? [],
+    acceptedPhrasings: rubric.acceptedPhrasings ?? [],
+    commonErrors: rubric.commonErrors ?? [],
+    followupRules: rubric.followupRules ?? [],
+    minCompleteness: Number(rubric.minCompleteness ?? 0.7),
+    requiresExpertReview: Boolean(rubric.requiresExpertReview),
+    version: Number(rubric.version ?? 1),
+  };
+}
 
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(permissions.testsWrite);
     const data = await req.json();
     const options = Array.isArray(data.options) ? data.options : [];
+    const rubric = rubricPayload(data);
     delete data.options;
+    delete data.rubric;
     data.weight = Math.min(5, Math.max(0.1, Number(data.weight) || 1));
 
     const question = await prisma.question.create({
@@ -34,8 +55,9 @@ export async function POST(req: NextRequest) {
               ),
             }
           : undefined,
+        rubric: rubric ? { create: rubric } : undefined,
       },
-      include: { topic: true, options: true },
+      include: { topic: true, options: true, rubric: true },
     });
 
     await prisma.auditLog.create({

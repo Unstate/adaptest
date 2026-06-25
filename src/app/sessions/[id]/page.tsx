@@ -1,10 +1,22 @@
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
-import { AppShell } from "@/components/layout/app-shell";
 import { SessionAutoRefresh } from "@/components/domain/session-auto-refresh";
-import { prisma } from "@/lib/db";
+import { AppShell } from "@/components/layout/app-shell";
 import { labelValue, suspiciousEventLabel } from "@/lib/labels";
+import { prisma } from "@/lib/db";
+
+function jsonList(value: unknown) {
+  if (!Array.isArray(value) || value.length === 0) return "-";
+  return value
+    .map((item) => {
+      if (typeof item === "string") return item;
+      const row = item as { text?: string; label?: string; id?: string };
+      return String(row.text ?? row.label ?? row.id ?? "");
+    })
+    .filter(Boolean)
+    .join(", ");
+}
 
 export default async function Page({
   params,
@@ -12,20 +24,28 @@ export default async function Page({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const include = {
+    candidate: true,
+    vacancy: { include: { company: true } },
+    test: true,
+    answers: {
+      include: {
+        diagnosticProfile: true,
+        question: { include: { topic: true } },
+      },
+      orderBy: { createdAt: "asc" as const },
+    },
+    topicResults: { include: { topic: true } },
+    result: true,
+    suspiciousEvents: { orderBy: { createdAt: "desc" as const } },
+    adaptiveChoices: {
+      include: { chosenQuestion: { include: { topic: true } } },
+      orderBy: { chosenAt: "asc" as const },
+    },
+  };
   let session = await prisma.testSession.findUniqueOrThrow({
     where: { id },
-    include: {
-      candidate: true,
-      vacancy: { include: { company: true } },
-      test: true,
-      answers: {
-        include: { question: { include: { topic: true } } },
-        orderBy: { createdAt: "asc" },
-      },
-      topicResults: { include: { topic: true } },
-      result: true,
-      suspiciousEvents: { orderBy: { createdAt: "desc" } },
-    },
+    include,
   });
   if (
     session.expiresAt < new Date() &&
@@ -34,21 +54,13 @@ export default async function Page({
     session = await prisma.testSession.update({
       where: { id: session.id },
       data: { status: "EXPIRED" },
-      include: {
-        candidate: true,
-        vacancy: { include: { company: true } },
-        test: true,
-        answers: {
-          include: { question: { include: { topic: true } } },
-          orderBy: { createdAt: "asc" },
-        },
-        topicResults: { include: { topic: true } },
-        result: true,
-        suspiciousEvents: { orderBy: { createdAt: "desc" } },
-      },
+      include,
     });
   }
   const hasCheatingSignals = session.suspiciousEvents.length > 0;
+  const diagnosticAnswers = session.answers.filter(
+    (answer) => answer.diagnosticProfile,
+  );
 
   return (
     <AppShell>
@@ -63,7 +75,9 @@ export default async function Page({
           }`}
         >
           <p>Статус: {labelValue(session.status)}</p>
-          <p>Срок действия ссылки: {session.expiresAt.toLocaleString("ru-RU")}</p>
+          <p>
+            Срок действия ссылки: {session.expiresAt.toLocaleString("ru-RU")}
+          </p>
           {hasCheatingSignals && (
             <p className="font-medium text-red-700">
               Есть признаки списывания: зафиксирована подозрительная активность.
@@ -102,7 +116,7 @@ export default async function Page({
 
         {session.result && (
           <div className="card space-y-2 p-4">
-            <h2 className="font-semibold">Итоговый результат</h2>
+            <h2 className="font-semibold">Рекомендация</h2>
             <p>
               {session.result.totalPercent}% · {session.result.calculatedLevel}
             </p>
@@ -112,7 +126,80 @@ export default async function Page({
 
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="card p-4">
+            <h2 className="font-semibold">Результаты по темам</h2>
+            <div className="mt-3 space-y-1">
+              {session.topicResults.map((result) => (
+                <p className="text-sm" key={result.id}>
+                  {result.topic.title}: {result.percent}% · освоение{" "}
+                  {result.masteryScore.toFixed(2)}
+                </p>
+              ))}
+              {!session.topicResults.length && (
+                <p className="py-2 text-sm text-slate-500">
+                  Результаты по темам пока не рассчитаны.
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className="card p-4">
             <h2 className="font-semibold">История адаптивного выбора</h2>
+            {session.adaptiveChoices.map((choice, index) => (
+              <p className="border-b py-2 text-sm" key={choice.id}>
+                {index + 1}. {choice.chosenQuestion.topic.title}:{" "}
+                {choice.chosenQuestion.text} · {choice.reason}
+                {choice.detectedGap ? ` · пробел: ${choice.detectedGap}` : ""}
+              </p>
+            ))}
+            {!session.adaptiveChoices.length && (
+              <p className="py-2 text-sm text-slate-500">
+                История выбора пока не зафиксирована.
+              </p>
+            )}
+          </section>
+        </div>
+
+        <section className="card p-4">
+          <h2 className="font-semibold">
+            Диагностический профиль открытого ответа
+          </h2>
+          {diagnosticAnswers.map((answer) => {
+            const profile = answer.diagnosticProfile;
+            if (!profile) return null;
+            return (
+              <div className="mt-3 border-t pt-3 text-sm" key={answer.id}>
+                <p className="font-medium">{answer.question.text}</p>
+                <p className="text-slate-600">
+                  Ответ: {answer.answerText || "-"}
+                </p>
+                <p>Полнота: {Math.round(profile.completenessScore * 100)}%</p>
+                <p>Раскрытые понятия: {jsonList(profile.revealedConcepts)}</p>
+                <p>
+                  Нераскрытые обязательные элементы:{" "}
+                  {jsonList(profile.missingElements)}
+                </p>
+                <p>
+                  Выявленные типовые ошибки: {jsonList(profile.detectedErrors)}
+                </p>
+                <p>Содержательные пробелы: {jsonList(profile.detectedGaps)}</p>
+                <p>
+                  Экспертная проверка:{" "}
+                  {profile.needsExpertReview ? "требуется" : "не требуется"}
+                </p>
+                <p>Заключение: {profile.summary}</p>
+              </div>
+            );
+          })}
+          {!diagnosticAnswers.length && (
+            <p className="py-2 text-sm text-slate-500">
+              Диагностические профили открытых ответов пока не сформированы.
+            </p>
+          )}
+        </section>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="card p-4">
+            <h2 className="font-semibold">Ответы кандидата</h2>
             {session.answers.map((answer, index) => (
               <p className="border-b py-2 text-sm" key={answer.id}>
                 {index + 1}. {answer.question.topic.title}: сложность{" "}
@@ -121,14 +208,6 @@ export default async function Page({
                 {answer.maxScore}, {answer.timeSpentSec} сек.
               </p>
             ))}
-            <div className="mt-3 space-y-1">
-              {session.topicResults.map((result) => (
-                <p className="text-sm" key={result.id}>
-                  Освоение темы «{result.topic.title}»:{" "}
-                  {result.masteryScore.toFixed(2)} · {result.percent}%
-                </p>
-              ))}
-            </div>
           </section>
 
           <section className="card p-4">

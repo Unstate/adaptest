@@ -170,22 +170,24 @@ model Topic {
 }
 
 model Question {
-  id               String            @id @default(cuid())
+  id               String                  @id @default(cuid())
   topicId          String
   text             String
   type             QuestionType
   difficulty       Int
-  weight           Float             @default(1)
-  timeLimitSec     Int               @default(60)
+  weight           Float                   @default(1)
+  timeLimitSec     Int                     @default(60)
   referenceAnswer  String?
   keywords         Json?
-  isActive         Boolean           @default(true)
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  topic            Topic             @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  isActive         Boolean                 @default(true)
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  topic            Topic                   @relation(fields: [topicId], references: [id], onDelete: Cascade)
   options          AnswerOption[]
   answers          CandidateAnswer[]
   suspiciousEvents SuspiciousEvent[]
+  rubric           QuestionRubric?
+  adaptiveChoices  AdaptiveChoiceHistory[]
 }
 
 model AnswerOption {
@@ -198,45 +200,92 @@ model AnswerOption {
 }
 
 model TestSession {
-  id               String            @id @default(cuid())
+  id               String                  @id @default(cuid())
   candidateId      String
   vacancyId        String
   testId           String
-  token            String            @unique
+  token            String                  @unique
   tempPasswordHash String?
-  status           SessionStatus     @default(CREATED)
+  status           SessionStatus           @default(CREATED)
   expiresAt        DateTime
   startedAt        DateTime?
   completedAt      DateTime?
   createdById      String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  candidate        Candidate         @relation(fields: [candidateId], references: [id])
-  vacancy          Vacancy           @relation(fields: [vacancyId], references: [id])
-  test             Test              @relation(fields: [testId], references: [id])
-  createdBy        User?             @relation(fields: [createdById], references: [id])
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  candidate        Candidate               @relation(fields: [candidateId], references: [id])
+  vacancy          Vacancy                 @relation(fields: [vacancyId], references: [id])
+  test             Test                    @relation(fields: [testId], references: [id])
+  createdBy        User?                   @relation(fields: [createdById], references: [id])
   answers          CandidateAnswer[]
   topicResults     TopicResult[]
   result           TestResult?
   suspiciousEvents SuspiciousEvent[]
   auditLogs        AuditLog[]
   reports          GeneratedReport[]
+  adaptiveChoices  AdaptiveChoiceHistory[]
 }
 
 model CandidateAnswer {
-  id                     String      @id @default(cuid())
+  id                     String                   @id @default(cuid())
   sessionId              String
   questionId             String
   answerText             String?
   selectedOptionIds      Json?
-  isCorrect              Boolean     @default(false)
-  correctnessCoefficient Float       @default(0)
-  score                  Float       @default(0)
-  maxScore               Float       @default(0)
-  timeSpentSec           Int         @default(0)
-  createdAt              DateTime    @default(now())
-  session                TestSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  question               Question    @relation(fields: [questionId], references: [id])
+  isCorrect              Boolean                  @default(false)
+  correctnessCoefficient Float                    @default(0)
+  score                  Float                    @default(0)
+  maxScore               Float                    @default(0)
+  timeSpentSec           Int                      @default(0)
+  createdAt              DateTime                 @default(now())
+  session                TestSession              @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question               Question                 @relation(fields: [questionId], references: [id])
+  diagnosticProfile      AnswerDiagnosticProfile?
+  adaptiveChoices        AdaptiveChoiceHistory[]
+}
+
+model QuestionRubric {
+  id                   String   @id @default(cuid())
+  questionId           String   @unique
+  keyConcepts          Json
+  requiredElements     Json
+  acceptedPhrasings    Json
+  commonErrors         Json
+  followupRules        Json
+  minCompleteness      Float    @default(0.7)
+  requiresExpertReview Boolean  @default(false)
+  version              Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  question             Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model AnswerDiagnosticProfile {
+  id                String          @id @default(cuid())
+  answerId          String          @unique
+  revealedConcepts  Json
+  missingElements   Json
+  detectedErrors    Json
+  detectedGaps      Json
+  completenessScore Float           @default(0)
+  needsExpertReview Boolean         @default(false)
+  summary           String
+  createdAt         DateTime        @default(now())
+  answer            CandidateAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+}
+
+model AdaptiveChoiceHistory {
+  id                String           @id @default(cuid())
+  sessionId         String
+  chosenQuestionId  String
+  previousAnswerId  String?
+  reason            String
+  topicMasteryValue Float?
+  detectedGap       String?
+  chosenAt          DateTime         @default(now())
+  session           TestSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  chosenQuestion    Question         @relation(fields: [chosenQuestionId], references: [id])
+  previousAnswer    CandidateAnswer? @relation(fields: [previousAnswerId], references: [id])
 }
 
 model TopicResult {

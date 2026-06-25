@@ -109,6 +109,7 @@ async function makeTest(
       },
     });
 
+    const createdQuestions = [];
     for (let i = 1; i <= questionsPerTopic; i += 1) {
       const type =
         i % 6 === 0
@@ -116,7 +117,76 @@ async function makeTest(
           : i % 4 === 0
             ? "MULTIPLE_CHOICE"
             : "SINGLE_CHOICE";
-      await addQuestion(topic.id, i, type);
+      createdQuestions.push(await addQuestion(topic.id, i, type));
+    }
+
+    const openQuestion = createdQuestions.find(
+      (question) => question.type === "TEXT",
+    );
+    const followupQuestion = createdQuestions.find(
+      (question) => question.id !== openQuestion?.id,
+    );
+    if (openQuestion && followupQuestion) {
+      await prisma.questionRubric.create({
+        data: {
+          questionId: openQuestion.id,
+          keyConcepts: [
+            {
+              id: "requirements",
+              text: "проверка требований",
+              weight: 1,
+              synonyms: ["требования", "условия задачи", "критерии"],
+            },
+            {
+              id: "errors",
+              text: "обработка ошибок",
+              weight: 1,
+              synonyms: ["ошибка", "исключение", "валидация"],
+            },
+          ],
+          requiredElements: [
+            {
+              id: "measurable-result",
+              text: "измеримый результат",
+              synonyms: ["метрика", "критерий успеха", "результат"],
+            },
+            {
+              id: "risk-check",
+              text: "проверка рисков",
+              synonyms: ["риск", "ограничение", "проверка"],
+            },
+          ],
+          acceptedPhrasings: [
+            { text: "сначала проверить требования" },
+            { text: "описать обработку ошибок" },
+            { text: "оценить результат по метрике" },
+          ],
+          commonErrors: [
+            {
+              id: "ignore-errors",
+              text: "игнорировать ошибки",
+              severity: "high",
+            },
+            {
+              id: "no-measurement",
+              text: "без измерений",
+              severity: "medium",
+            },
+          ],
+          followupRules: [
+            {
+              elementText: "измеримый результат",
+              followupQuestionId: followupQuestion.id,
+            },
+            {
+              errorText: "игнорировать ошибки",
+              followupQuestionId: followupQuestion.id,
+            },
+          ],
+          minCompleteness: 0.7,
+          requiresExpertReview: false,
+        },
+      });
     }
   }
 
@@ -146,21 +216,66 @@ async function makeAdaptiveDemoTest() {
   });
 
   const adaptiveQuestions: Array<{ text: string; difficulty: number }> = [
-    { text: "Простой вопрос №1 (уровень 1): выберите свой ответ.", difficulty: 1 },
-    { text: "Простой вопрос №2 (уровень 1): выберите свой ответ.", difficulty: 1 },
-    { text: "Простой вопрос №3 (уровень 1): выберите свой ответ.", difficulty: 1 },
-    { text: "Лёгкий вопрос №1 (уровень 2): выберите свой ответ.", difficulty: 2 },
-    { text: "Лёгкий вопрос №2 (уровень 2): выберите свой ответ.", difficulty: 2 },
-    { text: "Лёгкий вопрос №3 (уровень 2): выберите свой ответ.", difficulty: 2 },
-    { text: "Средний вопрос №1 (уровень 3): выберите свой ответ.", difficulty: 3 },
-    { text: "Средний вопрос №2 (уровень 3): выберите свой ответ.", difficulty: 3 },
-    { text: "Средний вопрос №3 (уровень 3): выберите свой ответ.", difficulty: 3 },
-    { text: "Сложный вопрос №1 (уровень 4): выберите свой ответ.", difficulty: 4 },
-    { text: "Сложный вопрос №2 (уровень 4): выберите свой ответ.", difficulty: 4 },
-    { text: "Сложный вопрос №3 (уровень 4): выберите свой ответ.", difficulty: 4 },
-    { text: "Очень сложный вопрос №1 (уровень 5): выберите свой ответ.", difficulty: 5 },
-    { text: "Очень сложный вопрос №2 (уровень 5): выберите свой ответ.", difficulty: 5 },
-    { text: "Очень сложный вопрос №3 (уровень 5): выберите свой ответ.", difficulty: 5 },
+    {
+      text: "Простой вопрос №1 (уровень 1): выберите свой ответ.",
+      difficulty: 1,
+    },
+    {
+      text: "Простой вопрос №2 (уровень 1): выберите свой ответ.",
+      difficulty: 1,
+    },
+    {
+      text: "Простой вопрос №3 (уровень 1): выберите свой ответ.",
+      difficulty: 1,
+    },
+    {
+      text: "Лёгкий вопрос №1 (уровень 2): выберите свой ответ.",
+      difficulty: 2,
+    },
+    {
+      text: "Лёгкий вопрос №2 (уровень 2): выберите свой ответ.",
+      difficulty: 2,
+    },
+    {
+      text: "Лёгкий вопрос №3 (уровень 2): выберите свой ответ.",
+      difficulty: 2,
+    },
+    {
+      text: "Средний вопрос №1 (уровень 3): выберите свой ответ.",
+      difficulty: 3,
+    },
+    {
+      text: "Средний вопрос №2 (уровень 3): выберите свой ответ.",
+      difficulty: 3,
+    },
+    {
+      text: "Средний вопрос №3 (уровень 3): выберите свой ответ.",
+      difficulty: 3,
+    },
+    {
+      text: "Сложный вопрос №1 (уровень 4): выберите свой ответ.",
+      difficulty: 4,
+    },
+    {
+      text: "Сложный вопрос №2 (уровень 4): выберите свой ответ.",
+      difficulty: 4,
+    },
+    {
+      text: "Сложный вопрос №3 (уровень 4): выберите свой ответ.",
+      difficulty: 4,
+    },
+    {
+      text: "Очень сложный вопрос №1 (уровень 5): выберите свой ответ.",
+      difficulty: 5,
+    },
+    {
+      text: "Очень сложный вопрос №2 (уровень 5): выберите свой ответ.",
+      difficulty: 5,
+    },
+    {
+      text: "Очень сложный вопрос №3 (уровень 5): выберите свой ответ.",
+      difficulty: 5,
+    },
   ];
 
   for (const template of adaptiveQuestions) {
@@ -189,10 +304,13 @@ async function makeAdaptiveDemoTest() {
 async function main() {
   await prisma.generatedReport.deleteMany();
   await prisma.auditLog.deleteMany();
+  await prisma.adaptiveChoiceHistory.deleteMany();
+  await prisma.answerDiagnosticProfile.deleteMany();
   await prisma.suspiciousEvent.deleteMany();
   await prisma.testResult.deleteMany();
   await prisma.topicResult.deleteMany();
   await prisma.candidateAnswer.deleteMany();
+  await prisma.questionRubric.deleteMany();
   await prisma.testSession.deleteMany();
   await prisma.answerOption.deleteMany();
   await prisma.question.deleteMany();
@@ -413,8 +531,16 @@ async function main() {
 
   await prisma.suspiciousEvent.createMany({
     data: [
-      { sessionId: completed.id, type: "BLUR_WINDOW", metadata: { demo: true } },
-      { sessionId: completed.id, type: "COPY_ATTEMPT", metadata: { demo: true } },
+      {
+        sessionId: completed.id,
+        type: "BLUR_WINDOW",
+        metadata: { demo: true },
+      },
+      {
+        sessionId: completed.id,
+        type: "COPY_ATTEMPT",
+        metadata: { demo: true },
+      },
     ],
   });
 
@@ -432,7 +558,11 @@ async function main() {
       maxScore: total._sum.maxScore || 0,
       totalPercent,
       calculatedLevel:
-        totalPercent >= 80 ? "Senior" : totalPercent >= 60 ? "Middle" : "Junior",
+        totalPercent >= 80
+          ? "Senior"
+          : totalPercent >= 60
+            ? "Middle"
+            : "Junior",
       strengths: ["SQL", "HTTP API"],
       weaknesses: [],
       recommendation: "Рекомендован к дальнейшему рассмотрению",

@@ -18,7 +18,7 @@ export default async function Page({
     where: { id },
     include: {
       topics: {
-        include: { questions: { include: { options: true } } },
+        include: { questions: { include: { options: true, rubric: true } } },
         orderBy: { order: "asc" },
       },
     },

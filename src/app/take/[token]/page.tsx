@@ -188,7 +188,7 @@ export default function TakePage({
       setQuestionStartedAt(Date.now());
       setToast({ type: "success", message: "Ответ записан" });
 
-    if (result.completed) {
+      if (result.completed) {
         setStarted(false);
         setState({
           completed: true,

@@ -14,6 +14,16 @@ type QuestionData = {
   timeLimitSec: number;
   referenceAnswer?: string | null;
   keywords?: unknown;
+  rubric?: {
+    keyConcepts?: unknown;
+    requiredElements?: unknown;
+    acceptedPhrasings?: unknown;
+    commonErrors?: unknown;
+    followupRules?: unknown;
+    minCompleteness?: number;
+    requiresExpertReview?: boolean;
+    version?: number;
+  } | null;
   isActive?: boolean;
   options: Array<{ id: string; text: string; isCorrect: boolean }>;
 };
@@ -69,7 +79,9 @@ export function TestEditor({
   const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(
     null,
   );
-  const [questionTypes, setQuestionTypes] = useState<Record<string, string>>({});
+  const [questionTypes, setQuestionTypes] = useState<Record<string, string>>(
+    {},
+  );
   const [toast, setToast] = useState<ToastState>(null);
   const [formErrors, setFormErrors] = useState<
     Record<string, Record<string, string>>
@@ -122,7 +134,9 @@ export function TestEditor({
         body: JSON.stringify(data),
       });
       if (!response.ok) {
-        throw new Error(await parseApiError(response, "Не удалось сохранить тест"));
+        throw new Error(
+          await parseApiError(response, "Не удалось сохранить тест"),
+        );
       }
       setTest((current) => ({ ...current, ...(data as Partial<TestData>) }));
       setToast({ type: "success", message: "Тест сохранен" });
@@ -160,7 +174,9 @@ export function TestEditor({
         }),
       });
       if (!response.ok) {
-        throw new Error(await parseApiError(response, "Не удалось создать тему"));
+        throw new Error(
+          await parseApiError(response, "Не удалось создать тему"),
+        );
       }
       const topic = await response.json();
       setTest((current) => ({
@@ -173,7 +189,8 @@ export function TestEditor({
     } catch (error) {
       setToast({
         type: "error",
-        message: error instanceof Error ? error.message : "Ошибка создания темы",
+        message:
+          error instanceof Error ? error.message : "Ошибка создания темы",
       });
     } finally {
       setCreatingTopic(false);
@@ -202,7 +219,9 @@ export function TestEditor({
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        throw new Error(await parseApiError(response, "Ошибка сохранения темы"));
+        throw new Error(
+          await parseApiError(response, "Ошибка сохранения темы"),
+        );
       }
       const topic = await response.json();
       setTest((current) => ({
@@ -230,7 +249,11 @@ export function TestEditor({
   }
 
   async function deleteTopic(topicId: string) {
-    if (!confirm("Удалить тему? Если тема уже используется в результатах, система сохранит данные и покажет ошибку.")) {
+    if (
+      !confirm(
+        "Удалить тему? Если тема уже используется в результатах, система сохранит данные и покажет ошибку.",
+      )
+    ) {
       return;
     }
     setDeletingTopicId(topicId);
@@ -249,7 +272,8 @@ export function TestEditor({
     } catch (error) {
       setToast({
         type: "error",
-        message: error instanceof Error ? error.message : "Ошибка удаления темы",
+        message:
+          error instanceof Error ? error.message : "Ошибка удаления темы",
       });
     } finally {
       setDeletingTopicId(null);
@@ -277,7 +301,9 @@ export function TestEditor({
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        throw new Error(await parseApiError(response, "Не удалось создать вопрос"));
+        throw new Error(
+          await parseApiError(response, "Не удалось создать вопрос"),
+        );
       }
       const question = await response.json();
       setTest((current) => ({
@@ -323,6 +349,25 @@ export function TestEditor({
     const difficultyRaw = Number(data.difficulty);
     const weightRaw = Number(data.weight);
     const timeLimitRaw = Number(data.timeLimitSec);
+    const parseRubricArray = (field: string, fallback: unknown[] = []) => {
+      const raw = String(data[field] ?? "").trim();
+      if (!raw) return { value: fallback };
+      try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+          return { value: fallback, error: "Укажите JSON-массив" };
+        }
+        return { value: parsed };
+      } catch {
+        return { value: fallback, error: "Некорректный JSON" };
+      }
+    };
+    const keyConcepts = parseRubricArray("rubricKeyConcepts");
+    const requiredElements = parseRubricArray("rubricRequiredElements");
+    const acceptedPhrasings = parseRubricArray("rubricAcceptedPhrasings");
+    const commonErrors = parseRubricArray("rubricCommonErrors");
+    const followupRules = parseRubricArray("rubricFollowupRules");
+    const minCompletenessRaw = Number(data.rubricMinCompleteness ?? 0.7);
 
     const errors: Record<string, string> = {};
     if (text.length < 3) {
@@ -348,17 +393,38 @@ export function TestEditor({
       if (referenceAnswer.length < 3) {
         errors.referenceAnswer = "Эталонный ответ: минимум 3 символа";
       }
+      for (const [field, result] of Object.entries({
+        rubricKeyConcepts: keyConcepts,
+        rubricRequiredElements: requiredElements,
+        rubricAcceptedPhrasings: acceptedPhrasings,
+        rubricCommonErrors: commonErrors,
+        rubricFollowupRules: followupRules,
+      })) {
+        if (result.error) errors[field] = result.error;
+      }
+      if (
+        !Number.isFinite(minCompletenessRaw) ||
+        minCompletenessRaw < 0 ||
+        minCompletenessRaw > 1
+      ) {
+        errors.rubricMinCompleteness = "Минимальная полнота: число от 0 до 1";
+      }
     } else {
       if (optionTexts.length < 2) {
         errors.options = "Варианты ответа: минимум 2 непустых варианта";
       } else if (optionTexts.length > 10) {
         errors.options = "Варианты ответа: максимум 10 вариантов";
       }
-      if (correctNumbers.length === 0 || correctNumbers.some((value) => !Number.isFinite(value))) {
-        errors.correctIndexes = "Укажите номер правильного варианта (например, 1 или 1,3)";
+      if (
+        correctNumbers.length === 0 ||
+        correctNumbers.some((value) => !Number.isFinite(value))
+      ) {
+        errors.correctIndexes =
+          "Укажите номер правильного варианта (например, 1 или 1,3)";
       } else if (
         correctNumbers.some(
-          (value) => !Number.isInteger(value) || value < 1 || value > optionTexts.length,
+          (value) =>
+            !Number.isInteger(value) || value < 1 || value > optionTexts.length,
         )
       ) {
         errors.correctIndexes =
@@ -368,7 +434,8 @@ export function TestEditor({
       } else if (type === "SINGLE_CHOICE" && correctNumbers.length > 1) {
         errors.correctIndexes = "Для одного варианта укажите только один номер";
       } else if (new Set(correctNumbers).size !== correctNumbers.length) {
-        errors.correctIndexes = "Номера правильных вариантов не должны повторяться";
+        errors.correctIndexes =
+          "Номера правильных вариантов не должны повторяться";
       }
     }
 
@@ -382,6 +449,20 @@ export function TestEditor({
       timeLimitSec: Math.max(10, Math.round(timeLimitRaw) || 60),
       referenceAnswer: type === "TEXT" ? referenceAnswer || null : null,
       keywords,
+      rubric:
+        type === "TEXT"
+          ? {
+              keyConcepts: keyConcepts.value,
+              requiredElements: requiredElements.value,
+              acceptedPhrasings: acceptedPhrasings.value,
+              commonErrors: commonErrors.value,
+              followupRules: followupRules.value,
+              minCompleteness: Number.isFinite(minCompletenessRaw)
+                ? minCompletenessRaw
+                : 0.7,
+              requiresExpertReview: data.rubricRequiresExpertReview === "on",
+            }
+          : undefined,
       isActive: "isActive" in data ? data.isActive === "on" : true,
       options:
         type === "TEXT"
@@ -394,7 +475,10 @@ export function TestEditor({
     return { payload, errors };
   }
 
-  function buildTopicPayload(form: HTMLFormElement, options?: { withOrder?: boolean }) {
+  function buildTopicPayload(
+    form: HTMLFormElement,
+    options?: { withOrder?: boolean },
+  ) {
     const data = Object.fromEntries(new FormData(form).entries());
     const title = String(data.title ?? "").trim();
     const description = String(data.description ?? "").trim();
@@ -410,7 +494,9 @@ export function TestEditor({
     }
     if (
       options?.withOrder &&
-      (!Number.isFinite(orderRaw) || !Number.isInteger(orderRaw) || orderRaw < 1)
+      (!Number.isFinite(orderRaw) ||
+        !Number.isInteger(orderRaw) ||
+        orderRaw < 1)
     ) {
       errors.order = "Порядок: целое число от 1";
     }
@@ -476,7 +562,11 @@ export function TestEditor({
   }
 
   async function deactivateQuestion(topicId: string, questionId: string) {
-    if (!confirm("Деактивировать вопрос? Он останется в старых результатах, но не будет выдаваться в новых прохождениях.")) {
+    if (
+      !confirm(
+        "Деактивировать вопрос? Он останется в старых результатах, но не будет выдаваться в новых прохождениях.",
+      )
+    ) {
       return;
     }
     setDeletingQuestionId(questionId);
@@ -526,6 +616,26 @@ export function TestEditor({
   function questionKeywords(question: QuestionData) {
     return Array.isArray(question.keywords) ? question.keywords.join(", ") : "";
   }
+
+  function rubricJson(
+    question: QuestionData,
+    field: keyof NonNullable<QuestionData["rubric"]>,
+  ) {
+    const value = question.rubric?.[field];
+    return JSON.stringify(Array.isArray(value) ? value : [], null, 2);
+  }
+
+  const emptyRubricExamples = {
+    keyConcepts:
+      '[{"id":"concept-1","text":"ключевое понятие","weight":1,"synonyms":["синоним"]}]',
+    requiredElements:
+      '[{"id":"element-1","text":"обязательный смысловой элемент","synonyms":["допустимое выражение"]}]',
+    acceptedPhrasings: '[{"text":"допустимая формулировка ответа"}]',
+    commonErrors:
+      '[{"id":"error-1","text":"типовая ошибка","severity":"high"}]',
+    followupRules:
+      '[{"elementText":"обязательный смысловой элемент","followupQuestionId":"id-уточняющего-вопроса"}]',
+  };
 
   function correctIndexes(question: QuestionData) {
     return question.options
@@ -1042,6 +1152,135 @@ export function TestEditor({
                         </p>
                       </label>
                     )}
+                    {questionTypeKey(`edit-${question.id}`, question.type) ===
+                      "TEXT" && (
+                      <div className="rounded border border-blue-100 bg-blue-50 p-3 md:col-span-3">
+                        <h4 className="mb-3 font-semibold text-blue-950">
+                          Экспертная семантическая рубрика
+                        </h4>
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <label className="flex flex-col gap-1 text-sm text-slate-600">
+                            <span>Ключевые понятия</span>
+                            <textarea
+                              className="input min-h-24 font-mono text-xs"
+                              name="rubricKeyConcepts"
+                              defaultValue={rubricJson(question, "keyConcepts")}
+                              placeholder={emptyRubricExamples.keyConcepts}
+                            />
+                            <p className="field-error">
+                              {fieldError(
+                                `question-edit-${question.id}`,
+                                "rubricKeyConcepts",
+                              )}
+                            </p>
+                          </label>
+                          <label className="flex flex-col gap-1 text-sm text-slate-600">
+                            <span>Обязательные смысловые элементы</span>
+                            <textarea
+                              className="input min-h-24 font-mono text-xs"
+                              name="rubricRequiredElements"
+                              defaultValue={rubricJson(
+                                question,
+                                "requiredElements",
+                              )}
+                              placeholder={emptyRubricExamples.requiredElements}
+                            />
+                            <p className="field-error">
+                              {fieldError(
+                                `question-edit-${question.id}`,
+                                "rubricRequiredElements",
+                              )}
+                            </p>
+                          </label>
+                          <label className="flex flex-col gap-1 text-sm text-slate-600">
+                            <span>Допустимые формулировки</span>
+                            <textarea
+                              className="input min-h-24 font-mono text-xs"
+                              name="rubricAcceptedPhrasings"
+                              defaultValue={rubricJson(
+                                question,
+                                "acceptedPhrasings",
+                              )}
+                              placeholder={
+                                emptyRubricExamples.acceptedPhrasings
+                              }
+                            />
+                            <p className="field-error">
+                              {fieldError(
+                                `question-edit-${question.id}`,
+                                "rubricAcceptedPhrasings",
+                              )}
+                            </p>
+                          </label>
+                          <label className="flex flex-col gap-1 text-sm text-slate-600">
+                            <span>Типовые ошибки</span>
+                            <textarea
+                              className="input min-h-24 font-mono text-xs"
+                              name="rubricCommonErrors"
+                              defaultValue={rubricJson(
+                                question,
+                                "commonErrors",
+                              )}
+                              placeholder={emptyRubricExamples.commonErrors}
+                            />
+                            <p className="field-error">
+                              {fieldError(
+                                `question-edit-${question.id}`,
+                                "rubricCommonErrors",
+                              )}
+                            </p>
+                          </label>
+                          <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-2">
+                            <span>Связи с уточняющими вопросами</span>
+                            <textarea
+                              className="input min-h-24 font-mono text-xs"
+                              name="rubricFollowupRules"
+                              defaultValue={rubricJson(
+                                question,
+                                "followupRules",
+                              )}
+                              placeholder={emptyRubricExamples.followupRules}
+                            />
+                            <p className="field-error">
+                              {fieldError(
+                                `question-edit-${question.id}`,
+                                "rubricFollowupRules",
+                              )}
+                            </p>
+                          </label>
+                          <label className="flex flex-col gap-1 text-sm text-slate-600">
+                            <span>Минимальная полнота ответа</span>
+                            <input
+                              className="input"
+                              name="rubricMinCompleteness"
+                              type="number"
+                              min="0"
+                              max="1"
+                              step="0.05"
+                              defaultValue={
+                                question.rubric?.minCompleteness ?? 0.7
+                              }
+                            />
+                            <p className="field-error">
+                              {fieldError(
+                                `question-edit-${question.id}`,
+                                "rubricMinCompleteness",
+                              )}
+                            </p>
+                          </label>
+                          <label className="flex items-center gap-2 text-sm text-slate-600">
+                            <input
+                              name="rubricRequiresExpertReview"
+                              type="checkbox"
+                              defaultChecked={
+                                question.rubric?.requiresExpertReview ?? false
+                              }
+                            />
+                            Требует экспертной проверки
+                          </label>
+                        </div>
+                      </div>
+                    )}
                     <div className="flex gap-2 md:col-span-3">
                       <button
                         className="btn"
@@ -1237,10 +1476,7 @@ export function TestEditor({
                     min="10"
                     placeholder="например, 60"
                     aria-invalid={Boolean(
-                      fieldError(
-                        `question-create-${topic.id}`,
-                        "timeLimitSec",
-                      ),
+                      fieldError(`question-create-${topic.id}`, "timeLimitSec"),
                     )}
                     onChange={() =>
                       clearScopeFieldError(
@@ -1250,10 +1486,7 @@ export function TestEditor({
                     }
                   />
                   <p className="field-error">
-                    {fieldError(
-                      `question-create-${topic.id}`,
-                      "timeLimitSec",
-                    )}
+                    {fieldError(`question-create-${topic.id}`, "timeLimitSec")}
                   </p>
                 </label>
                 {questionTypeKey(`create-${topic.id}`, "SINGLE_CHOICE") !==
@@ -1292,10 +1525,7 @@ export function TestEditor({
                         name="options"
                         placeholder="хороший&#10;плохой"
                         aria-invalid={Boolean(
-                          fieldError(
-                            `question-create-${topic.id}`,
-                            "options",
-                          ),
+                          fieldError(`question-create-${topic.id}`, "options"),
                         )}
                         onChange={() =>
                           clearScopeFieldError(
@@ -1305,10 +1535,7 @@ export function TestEditor({
                         }
                       />
                       <p className="field-error">
-                        {fieldError(
-                          `question-create-${topic.id}`,
-                          "options",
-                        )}
+                        {fieldError(`question-create-${topic.id}`, "options")}
                       </p>
                     </label>
                   </>
@@ -1351,6 +1578,108 @@ export function TestEditor({
                         )}
                       </p>
                     </label>
+                    <div className="rounded border border-blue-100 bg-blue-50 p-3 md:col-span-3">
+                      <h4 className="mb-3 font-semibold text-blue-950">
+                        Экспертная семантическая рубрика
+                      </h4>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <label className="flex flex-col gap-1 text-sm text-slate-600">
+                          <span>Ключевые понятия</span>
+                          <textarea
+                            className="input min-h-24 font-mono text-xs"
+                            name="rubricKeyConcepts"
+                            placeholder={emptyRubricExamples.keyConcepts}
+                          />
+                          <p className="field-error">
+                            {fieldError(
+                              `question-create-${topic.id}`,
+                              "rubricKeyConcepts",
+                            )}
+                          </p>
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-slate-600">
+                          <span>Обязательные смысловые элементы</span>
+                          <textarea
+                            className="input min-h-24 font-mono text-xs"
+                            name="rubricRequiredElements"
+                            placeholder={emptyRubricExamples.requiredElements}
+                          />
+                          <p className="field-error">
+                            {fieldError(
+                              `question-create-${topic.id}`,
+                              "rubricRequiredElements",
+                            )}
+                          </p>
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-slate-600">
+                          <span>Допустимые формулировки</span>
+                          <textarea
+                            className="input min-h-24 font-mono text-xs"
+                            name="rubricAcceptedPhrasings"
+                            placeholder={emptyRubricExamples.acceptedPhrasings}
+                          />
+                          <p className="field-error">
+                            {fieldError(
+                              `question-create-${topic.id}`,
+                              "rubricAcceptedPhrasings",
+                            )}
+                          </p>
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-slate-600">
+                          <span>Типовые ошибки</span>
+                          <textarea
+                            className="input min-h-24 font-mono text-xs"
+                            name="rubricCommonErrors"
+                            placeholder={emptyRubricExamples.commonErrors}
+                          />
+                          <p className="field-error">
+                            {fieldError(
+                              `question-create-${topic.id}`,
+                              "rubricCommonErrors",
+                            )}
+                          </p>
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-slate-600 md:col-span-2">
+                          <span>Связи с уточняющими вопросами</span>
+                          <textarea
+                            className="input min-h-24 font-mono text-xs"
+                            name="rubricFollowupRules"
+                            placeholder={emptyRubricExamples.followupRules}
+                          />
+                          <p className="field-error">
+                            {fieldError(
+                              `question-create-${topic.id}`,
+                              "rubricFollowupRules",
+                            )}
+                          </p>
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-slate-600">
+                          <span>Минимальная полнота ответа</span>
+                          <input
+                            className="input"
+                            name="rubricMinCompleteness"
+                            type="number"
+                            min="0"
+                            max="1"
+                            step="0.05"
+                            defaultValue="0.7"
+                          />
+                          <p className="field-error">
+                            {fieldError(
+                              `question-create-${topic.id}`,
+                              "rubricMinCompleteness",
+                            )}
+                          </p>
+                        </label>
+                        <label className="flex items-center gap-2 text-sm text-slate-600">
+                          <input
+                            name="rubricRequiresExpertReview"
+                            type="checkbox"
+                          />
+                          Требует экспертной проверки
+                        </label>
+                      </div>
+                    </div>
                   </>
                 )}
                 <button

@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
-import { prisma } from "@/lib/db";
-import { authError, requireUser } from "@/lib/auth";
 import { idParam } from "@/lib/api";
-import { chooseNextQuestion } from "@/lib/adaptive-engine";
+import { authError, requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { selectAndRecordNextQuestion } from "@/lib/session-answer";
+
 export async function POST(
   _: NextRequest,
   ctx: { params: Promise<{ id: string }> },
@@ -10,20 +11,11 @@ export async function POST(
   try {
     await requireUser();
     const id = await idParam(ctx);
-    const s = await prisma.testSession.update({
+    const session = await prisma.testSession.update({
       where: { id },
       data: { status: "IN_PROGRESS", startedAt: new Date() },
-      include: {
-        test: { include: { topics: { include: { questions: true } } } },
-        answers: { include: { question: { include: { topic: true } } } },
-        topicResults: true,
-      },
     });
-    const q = chooseNextQuestion({
-      topics: s.test.topics,
-      answers: s.answers,
-      topicResults: s.topicResults,
-    });
+    const choice = await selectAndRecordNextQuestion(id);
     await prisma.auditLog.create({
       data: {
         sessionId: id,
@@ -32,7 +24,11 @@ export async function POST(
         entityId: id,
       },
     });
-    return Response.json({ session: s, nextQuestion: q });
+    return Response.json({
+      session,
+      nextQuestion: choice?.question ?? null,
+      choiceReason: choice?.reason ?? null,
+    });
   } catch (e) {
     return authError(e);
   }

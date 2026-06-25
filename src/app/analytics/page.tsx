@@ -1,8 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { AppShell } from "@/components/layout/app-shell";
-import { prisma } from "@/lib/db";
 import { labelValue } from "@/lib/labels";
+import { prisma } from "@/lib/db";
 
 export default async function Analytics() {
   const sessions = await prisma.testSession.findMany({
@@ -13,11 +13,14 @@ export default async function Analytics() {
       result: true,
       suspiciousEvents: true,
       topicResults: { include: { topic: true } },
+      answers: { include: { diagnosticProfile: true } },
     },
     orderBy: { createdAt: "desc" },
   });
 
-  const completed = sessions.filter((session) => session.status === "COMPLETED");
+  const completed = sessions.filter(
+    (session) => session.status === "COMPLETED",
+  );
   const results = completed.flatMap((session) => session.result ?? []);
   const average = results.length
     ? Math.round(
@@ -32,6 +35,21 @@ export default async function Analytics() {
     (sum, session) => sum + session.suspiciousEvents.length,
     0,
   );
+  const profiles = sessions.flatMap((session) =>
+    session.answers.flatMap((answer) =>
+      answer.diagnosticProfile ? [answer.diagnosticProfile] : [],
+    ),
+  );
+  const sessionsWithGaps = sessions.filter((session) =>
+    session.answers.some(
+      (answer) =>
+        Array.isArray(answer.diagnosticProfile?.detectedGaps) &&
+        answer.diagnosticProfile.detectedGaps.length > 0,
+    ),
+  ).length;
+  const expertReviewAnswers = profiles.filter(
+    (profile) => profile.needsExpertReview,
+  ).length;
 
   const topicMap = new Map<
     string,
@@ -59,6 +77,23 @@ export default async function Analytics() {
     }))
     .sort((a, b) => a.average - b.average);
 
+  const gapMap = new Map<string, number>();
+  for (const profile of profiles) {
+    if (!Array.isArray(profile.detectedGaps)) continue;
+    for (const gap of profile.detectedGaps) {
+      const text =
+        typeof gap === "string"
+          ? gap
+          : String((gap as { text?: string; label?: string }).text ?? "");
+      if (!text) continue;
+      gapMap.set(text, (gapMap.get(text) ?? 0) + 1);
+    }
+  }
+  const frequentGaps = [...gapMap.entries()]
+    .map(([title, count]) => ({ title, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+
   return (
     <AppShell>
       <div className="space-y-4">
@@ -74,13 +109,15 @@ export default async function Analytics() {
           </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-5">
+        <div className="grid gap-4 md:grid-cols-4 xl:grid-cols-7">
           {[
             ["Всего сессий", sessions.length],
             ["Завершены", completed.length],
             ["Средний результат", `${average}%`],
             ["Рекомендованы", recommended],
             ["Подозрительные события", suspiciousTotal],
+            ["Сессии с пробелами", sessionsWithGaps],
+            ["Экспертная проверка", expertReviewAnswers],
           ].map(([label, value]) => (
             <div className="card p-4" key={label}>
               <div className="label">{label}</div>
@@ -136,6 +173,39 @@ export default async function Analytics() {
             </div>
           </section>
         </div>
+
+        <section className="card p-4">
+          <h2 className="font-semibold">
+            Содержательные пробелы и рекомендации
+          </h2>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <div>
+              <h3 className="font-medium">Наиболее частые пробелы</h3>
+              {frequentGaps.map((gap) => (
+                <p className="border-b py-2 text-sm" key={gap.title}>
+                  {gap.title}: {gap.count}
+                </p>
+              ))}
+              {!frequentGaps.length && (
+                <p className="py-2 text-sm text-slate-500">
+                  Пробелы пока не зафиксированы.
+                </p>
+              )}
+            </div>
+            <div>
+              <h3 className="font-medium">Контроль качества результата</h3>
+              <p className="py-2 text-sm">
+                Подозрительная активность: {suspiciousTotal}
+              </p>
+              <p className="py-2 text-sm">
+                Ответы, требующие экспертной проверки: {expertReviewAnswers}
+              </p>
+              <p className="py-2 text-sm">
+                Сессии с содержательными пробелами: {sessionsWithGaps}
+              </p>
+            </div>
+          </div>
+        </section>
 
         <div className="card overflow-auto">
           <table className="table">

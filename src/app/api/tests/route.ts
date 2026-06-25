@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
         where,
         include: {
           topics: {
-            include: { questions: { include: { options: true } } },
+            include: { questions: { include: { options: true, rubric: true } } },
             orderBy: { order: "asc" },
           },
           sessions: true,
